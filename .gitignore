@@ -1,0 +1,19 @@
+# Dependencies & build artifacts
+node_modules/
+.wrangler/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local environment / secrets — never commit credentials
+.env
+.env.*
+
+# NOTE: package-lock.json IS committed (reproducible `npm ci` in CI).

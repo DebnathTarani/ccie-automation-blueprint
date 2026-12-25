@@ -1,0 +1,9 @@
+{
+  "name": "CCIE Automation v1.2 — Full Mock Exam",
+  "description": "Timed, forward-only (no going back) simulation across the domains, mirroring the real lab's Design-module item types (single-choice, multiple-answer, drag-and-drop, matrix). Content is built domain-by-domain; this exam expands automatically as domains are added.",
+  "durationMinutes": 480,
+  "passPercent": 80,
+  "noBack": true,
+  "showPoints": true,
+  "domainOrder": ["1", "2", "3", "4", "5"]
+}

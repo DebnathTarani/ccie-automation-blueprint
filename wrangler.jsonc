@@ -1,0 +1,13 @@
+// Cloudflare Workers config — serves the static SPA from ./public with SPA fallback.
+// Assets-only Worker (no `main`): no request billing; Cloudflare serves the files directly.
+// `not_found_handling: single-page-application` returns index.html for unknown paths,
+// which enables client-side (path-based) routing in js/app.js.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ccie-automation-blueprint",
+  "compatibility_date": "2026-12-23",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  }
+}

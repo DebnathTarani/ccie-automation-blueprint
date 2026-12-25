@@ -1,0 +1,54 @@
+# CI/CD — validate course data + deploy the static SPA to Cloudflare Workers.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   — token with "Workers Scripts: Edit" (or Manage Workers) permission
+#   CLOUDFLARE_ACCOUNT_ID  — your Cloudflare account id (dashboard overview page)
+#
+# The deploy job runs only on push to main / manual dispatch; PRs run validation only.
+
+name: CI/CD — Validate & Deploy to Cloudflare Workers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Validate course data & JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Validate course data (schema, sections, subtopics, install, question refs)
+        run: python3 tools/build_course.py --check
+      - name: JS syntax check (ES modules)
+        run: |
+          for f in public/js/*.js; do node --check "$f"; done
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Deploy static assets Worker (wrangler deploy)
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

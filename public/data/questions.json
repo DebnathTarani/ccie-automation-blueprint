@@ -1,0 +1,3446 @@
+{
+  "questions": [
+    {
+      "id": "D1-Q1",
+      "domain": "1",
+      "topic": "1.1",
+      "type": "single",
+      "stem": "Given the CTO's email (intent-based VPN provisioning, closed-loop remediation, AI insights across IP/optical/microwave, single pane of glass), which solution addresses the service-provider division's needs?",
+      "options": [
+        {
+          "id": "A",
+          "text": "pyATS"
+        },
+        {
+          "id": "B",
+          "text": "Cisco Crosswork Network Controller"
+        },
+        {
+          "id": "C",
+          "text": "Netmiko"
+        },
+        {
+          "id": "D",
+          "text": "Terraform"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Cisco Crosswork Network Controller (CNC). CNC is the SDN controller for IP transport networks providing intent-based L2/L3VPN provisioning, optimization, health monitoring, workflow automation, and AI insights toward closed-loop operations, multilayer/multivendor (HCO for optical/microwave). pyATS is for testing, Netmiko is a connection library, Terraform is general IaC."
+    },
+    {
+      "id": "D1-Q2",
+      "domain": "1",
+      "topic": "1.1",
+      "type": "multi",
+      "stem": "The campus team wants ACI fabric config treated as code. Which statements are correct? (Select two)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Use Cisco Network as Code (NaC) for ACI"
+        },
+        {
+          "id": "B",
+          "text": "Use Cisco NSO service packages as the primary v1.2 approach"
+        },
+        {
+          "id": "C",
+          "text": "nac-validate provides syntactic/semantic validation"
+        },
+        {
+          "id": "D",
+          "text": "Use Netmiko send_config_set for templated IaC"
+        }
+      ],
+      "answer": [
+        "A",
+        "C"
+      ],
+      "explanation": "A and C. NaC applies IaC principles; NaC ACI is the ACI IaC solution with nac-validate for validation. B is wrong — NSO was the v1.1 approach, replaced by NaC in v1.2. D is wrong — Netmiko sends raw CLI, not templated IaC."
+    },
+    {
+      "id": "D1-Q3",
+      "domain": "1",
+      "topic": "1.1",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the connection-layer selection workflow in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Verify whether diff/commit/rollback is needed"
+        },
+        {
+          "id": "2",
+          "text": "Estimate fleet size and cadence (ad hoc vs scheduled, <50 vs >500)"
+        },
+        {
+          "id": "3",
+          "text": "Decide sync vs async and transport (system OpenSSH vs ssh2 vs telnet)"
+        },
+        {
+          "id": "4",
+          "text": "Choose Netmiko (small/ad hoc) or Scrapli async (large/scheduled)"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "1",
+        "4"
+      ],
+      "explanation": "Correct order: Estimate fleet/cadence → Decide sync/async & transport → Verify diff/commit/rollback → Choose Netmiko or Scrapli async. Scope the job first, then concurrency model/transport, then check whether the SSH layer provides what you need (diff/commit/rollback → NAPALM/Ansible), then pick the concrete library. Top-down avoids rework."
+    },
+    {
+      "id": "D1-Q4",
+      "domain": "1",
+      "topic": "1.1",
+      "type": "matrix",
+      "stem": "Tick the correct tool for each requirement row:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Run across 800 devices on a schedule with cheap concurrency"
+        },
+        {
+          "id": "r2",
+          "text": "Need OpenSSH ProxyJump / ssh config inheritance"
+        },
+        {
+          "id": "r3",
+          "text": "Need diff/commit/rollback"
+        },
+        {
+          "id": "r4",
+          "text": "Ad hoc script, <50 devices, unusual vendor"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Netmiko"
+        },
+        {
+          "id": "c2",
+          "text": "Scrapli"
+        },
+        {
+          "id": "c3",
+          "text": "NAPALM"
+        },
+        {
+          "id": "c4",
+          "text": "Nornir"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c2"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c1"
+        }
+      ],
+      "explanation": "800-dev scheduled + cheap concurrency → Scrapli async (Nornir can orchestrate it, which delegates connections). OpenSSH ProxyJump/ssh config → Scrapli system transport (runs system OpenSSH). diff/commit/rollback → NAPALM (or Ansible); SSH libraries don't provide commit semantics. Ad hoc <50 devices, unusual vendor → Netmiko (widest built-in platform drivers, simplest)."
+    },
+    {
+      "id": "D1-Q5",
+      "domain": "1",
+      "topic": "1.1",
+      "type": "single",
+      "stem": "A customer requires controlled, audited, fully authorized device access that works in an air-gapped environment, using certificate-based authentication. Which solution?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Netmiko"
+        },
+        {
+          "id": "B",
+          "text": "Cisco RADKit"
+        },
+        {
+          "id": "C",
+          "text": "NAPALM"
+        },
+        {
+          "id": "D",
+          "text": "Ansible network_cli"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. RADKit provides controlled, audited, fully authorized device access via a lightweight service with certificate-based authentication, and its Client runs scripts even in air-gapped environments."
+    },
+    {
+      "id": "D1-Q6",
+      "domain": "1",
+      "topic": "1.2",
+      "type": "single",
+      "stem": "A team hand-edits device configs per device; a new compliance requirement says changes must be driven consistently from an authoritative store and validated before deploy. An engineer proposes \"just document the hand-edits.\" Correct approach?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep hand-editing but document it"
+        },
+        {
+          "id": "B",
+          "text": "Refactor so the solution is driven by a source of truth, with validation before deploy"
+        },
+        {
+          "id": "C",
+          "text": "Replace Netmiko with NAPALM"
+        },
+        {
+          "id": "D",
+          "text": "Add more Python scripts per device"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The solution should be driven by a source of truth rather than hand-edited per device, giving consistency and repeatability. \"Document the hand-edits\" (A) is the tempting wrong answer; switching SSH libraries (C) doesn't address the gap."
+    },
+    {
+      "id": "D1-Q7",
+      "domain": "1",
+      "topic": "1.2",
+      "type": "multi",
+      "stem": "Which are valid \"source of truth\" stores? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "NetBox / Nautobot (IPAM/CMDB)"
+        },
+        {
+          "id": "B",
+          "text": "A Git repo holding the automation code + vars"
+        },
+        {
+          "id": "C",
+          "text": "Each engineer's local notes file"
+        },
+        {
+          "id": "D",
+          "text": "The running-config on each device, edited manually"
+        }
+      ],
+      "answer": [
+        "A",
+        "B"
+      ],
+      "explanation": "A and B. NetBox/Nautobot and a Git repo (plus YANG model / NaC-Ansible vars) are authoritative, versioned stores. Local notes (C) and manual running-config (D) are not authoritative/versioned sources of truth."
+    },
+    {
+      "id": "D1-Q8",
+      "domain": "1",
+      "topic": "1.2",
+      "type": "drag",
+      "subtype": "match",
+      "stem": "Match each requirement to the gap it exposes:",
+      "left": [
+        {
+          "id": "L1",
+          "text": "Changes must be consistent"
+        },
+        {
+          "id": "L2",
+          "text": "Validate before deploy"
+        },
+        {
+          "id": "L3",
+          "text": "Repeatable changes"
+        }
+      ],
+      "right": [
+        {
+          "id": "R1",
+          "text": "no source of truth drives config"
+        },
+        {
+          "id": "R2",
+          "text": "no validation gate in pipeline"
+        },
+        {
+          "id": "R3",
+          "text": "not idempotent"
+        }
+      ],
+      "matches": {
+        "L1": "R1",
+        "L2": "R2",
+        "L3": "R3"
+      },
+      "explanation": "\"Changes consistent\" → no source of truth drives config (hand-edits). \"Validate before deploy\" → pipeline lacks a validation gate. \"Repeatable changes\" → not idempotent. Gap analysis enumerates these, then you add the capability via the source of truth."
+    },
+    {
+      "id": "D1-Q9",
+      "domain": "1",
+      "topic": "1.3",
+      "type": "single",
+      "stem": "Where should API credentials/tokens be stored for a CI/CD automation pipeline?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Hardcoded in the Python scripts and committed"
+        },
+        {
+          "id": "B",
+          "text": "In a CI secret store / vault, injected at runtime (never committed)"
+        },
+        {
+          "id": "C",
+          "text": "In a comment in the YAML"
+        },
+        {
+          "id": "D",
+          "text": "In the device running-config"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Secrets belong in a CI secret store/vault, injected at runtime — never committed. Hardcoding (A) leaks credentials; comments (C) and running-config (D) are not secure secret storage."
+    },
+    {
+      "id": "D1-Q10",
+      "domain": "1",
+      "topic": "1.3",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the safe CI stage order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Deploy"
+        },
+        {
+          "id": "2",
+          "text": "Lint"
+        },
+        {
+          "id": "3",
+          "text": "Test"
+        },
+        {
+          "id": "4",
+          "text": "Dry-run / plan"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "4",
+        "1"
+      ],
+      "explanation": "Correct order: Lint → Test → Dry-run/plan → Deploy. Validation catches breakage before production; deploying first or skipping validation risks outages. Classic drag-and-drop ordering item."
+    },
+    {
+      "id": "D1-Q11",
+      "domain": "1",
+      "topic": "1.3",
+      "type": "matrix",
+      "stem": "Tick where each secret belongs:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "API token for NetBox"
+        },
+        {
+          "id": "r2",
+          "text": "SSH password for devices"
+        },
+        {
+          "id": "r3",
+          "text": "Terraform cloud token"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Repo (committed)"
+        },
+        {
+          "id": "c2",
+          "text": "CI secret store / vault"
+        },
+        {
+          "id": "c3",
+          "text": "Device running-config"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c2"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c2"
+        }
+      ],
+      "explanation": "All three belong in the CI secret store/vault (injected at runtime), never committed to the repo or baked into device config. Committing secrets is the failure mode this topic tests."
+    },
+    {
+      "id": "D1-Q12",
+      "domain": "1",
+      "topic": "1.4",
+      "type": "single",
+      "stem": "A pipeline's test step fails with ModuleNotFoundError: nornir in CI but passes locally; chat shows the runner pinned to Python 3.11. Most likely cause?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The test code is broken"
+        },
+        {
+          "id": "B",
+          "text": "The CI runner image lacks the dependency / wrong Python version"
+        },
+        {
+          "id": "C",
+          "text": "Git is broken"
+        },
+        {
+          "id": "D",
+          "text": "The device is unreachable"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. A failure only in CI (not locally) points to the runner environment — missing dependency or wrong interpreter/version. The chat transcript (Python 3.11) is the context clue."
+    },
+    {
+      "id": "D1-Q13",
+      "domain": "1",
+      "topic": "1.4",
+      "type": "multi",
+      "stem": "After upgrading Terraform, the pipeline fails with a provider schema mismatch. Which fixes are correct? (Select two)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pin compatible tool versions"
+        },
+        {
+          "id": "B",
+          "text": "Update the provider config to match the new schema"
+        },
+        {
+          "id": "C",
+          "text": "Ignore it and deploy anyway"
+        },
+        {
+          "id": "D",
+          "text": "Hand-edit devices"
+        }
+      ],
+      "answer": [
+        "A",
+        "B"
+      ],
+      "explanation": "A and B. Tool incompatibility (version/schema drift) is fixed by pinning compatible versions or updating config to match the new schema. Deploying anyway (C) or hand-editing (D) bypasses IaC."
+    },
+    {
+      "id": "D1-Q14",
+      "domain": "1",
+      "topic": "1.4",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the pipeline-failure triage in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Fix the failing layer (code / config / version)"
+        },
+        {
+          "id": "2",
+          "text": "Identify the failing step (lint? test? build? deploy?)"
+        },
+        {
+          "id": "3",
+          "text": "Re-run CI and confirm green"
+        },
+        {
+          "id": "4",
+          "text": "Reproduce the failing step locally"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "4",
+        "1",
+        "3"
+      ],
+      "explanation": "Correct order: Identify failing step → Reproduce locally → Fix the failing layer → Re-run CI & confirm green. Isolate before fixing, then verify. Guessing or deleting steps hides the root cause."
+    },
+    {
+      "id": "D1-Q15",
+      "domain": "1",
+      "topic": "1.5",
+      "type": "single",
+      "stem": "An automation job opens 500 simultaneous SSH sessions and devices start rejecting logins. Most likely root cause and fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Device CPU overload — add more devices"
+        },
+        {
+          "id": "B",
+          "text": "VTY/AAA connection limits exhausted — cap concurrency and back off"
+        },
+        {
+          "id": "C",
+          "text": "Wrong Python version"
+        },
+        {
+          "id": "D",
+          "text": "Git merge conflict"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Too many sessions exhaust VTY lines / trigger AAA login rate limiting — a self-inflicted outage. Cap concurrency (semaphore) and back off."
+    },
+    {
+      "id": "D1-Q16",
+      "domain": "1",
+      "topic": "1.5",
+      "type": "matrix",
+      "stem": "Match each symptom to its diagnostic domain:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "\"Permission denied\" on login"
+        },
+        {
+          "id": "r2",
+          "text": "Devices reject new logins"
+        },
+        {
+          "id": "r3",
+          "text": "Task hangs, never completes"
+        },
+        {
+          "id": "r4",
+          "text": "BGP neighbor down, route missing"
+        },
+        {
+          "id": "r5",
+          "text": "Traffic blackholed, forwarding broken"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Auth/authz"
+        },
+        {
+          "id": "c2",
+          "text": "Connection limits"
+        },
+        {
+          "id": "c3",
+          "text": "Long-running task"
+        },
+        {
+          "id": "c4",
+          "text": "Control-plane"
+        },
+        {
+          "id": "c5",
+          "text": "Data-plane"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        },
+        {
+          "row": "r5",
+          "col": "c5"
+        }
+      ],
+      "explanation": "Permission denied → auth/authz. Reject new logins → connection limits. Task hangs → long-running task. BGP down/route missing → control-plane. Blackholed traffic → data-plane. Use assurance/telemetry data to confirm."
+    },
+    {
+      "id": "D1-Q17",
+      "domain": "1",
+      "topic": "1.6",
+      "type": "single",
+      "stem": "Which design enables an LLM to act on the network (not just answer questions)?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A static FAQ document"
+        },
+        {
+          "id": "B",
+          "text": "An MCP server exposing network-automation tools the LLM can call, with validation + auditing"
+        },
+        {
+          "id": "C",
+          "text": "Hand-edited device configs"
+        },
+        {
+          "id": "D",
+          "text": "A spreadsheet of commands"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Agentic capability requires the LLM to call tools. An MCP server exposes actions as tools (auth, structured I/O, auditing) so the LLM can act."
+    },
+    {
+      "id": "D1-Q18",
+      "domain": "1",
+      "topic": "1.6",
+      "type": "multi",
+      "stem": "Which are key safety guardrails for an agentic automation solution? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Validate tool inputs"
+        },
+        {
+          "id": "B",
+          "text": "Constrain tool scope (least privilege)"
+        },
+        {
+          "id": "C",
+          "text": "Log/audit every call"
+        },
+        {
+          "id": "D",
+          "text": "Allow private-data access + untrusted content + external comms in one agent"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Guardrails: validate inputs, constrain scope, log/audit. D is the \"lethal trifecta\" you must avoid, not a guardrail."
+    },
+    {
+      "id": "D1-Q19",
+      "domain": "1",
+      "topic": "1.6",
+      "type": "drag",
+      "subtype": "match",
+      "stem": "Match each MCP capability (topic 2.4) to its purpose:",
+      "left": [
+        {
+          "id": "L1",
+          "text": "2.4.a Authentication/Authorization"
+        },
+        {
+          "id": "L2",
+          "text": "2.4.b Elicitations"
+        },
+        {
+          "id": "L3",
+          "text": "2.4.c Logging/Auditing"
+        },
+        {
+          "id": "L4",
+          "text": "2.4.d Custom metadata"
+        },
+        {
+          "id": "L5",
+          "text": "2.4.e Structured I/O"
+        }
+      ],
+      "right": [
+        {
+          "id": "R1",
+          "text": "control who may call the tool"
+        },
+        {
+          "id": "R2",
+          "text": "gather missing input mid-call"
+        },
+        {
+          "id": "R3",
+          "text": "record every call for accountability"
+        },
+        {
+          "id": "R4",
+          "text": "carry context between client/server"
+        },
+        {
+          "id": "R5",
+          "text": "shape data inputs/outputs"
+        }
+      ],
+      "matches": {
+        "L1": "R1",
+        "L2": "R2",
+        "L3": "R3",
+        "L4": "R4",
+        "L5": "R5"
+      },
+      "explanation": "2.4.a → control who may call; 2.4.b → gather missing input mid-call; 2.4.c → record every call for accountability; 2.4.d → carry context client/server; 2.4.e → shape data I/O. This mapping is the heart of topic 2.4."
+    },
+    {
+      "id": "D1-Q20",
+      "domain": "1",
+      "topic": "1.6",
+      "type": "single",
+      "stem": "Which MCP server capability is most important for auditing agent activity against the network?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Custom metadata between client/server"
+        },
+        {
+          "id": "B",
+          "text": "Logging/auditing of activity"
+        },
+        {
+          "id": "C",
+          "text": "Elicitations"
+        },
+        {
+          "id": "D",
+          "text": "Structured data inputs/outputs"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Logging/auditing of activity (topic 2.4.c) records every agent/tool call for accountability. Custom metadata carries context; elicitation gathers input; structured I/O shapes data — auditing specifically is logging."
+    },
+    {
+      "id": "D2-Q1",
+      "domain": "2",
+      "topic": "2.1",
+      "type": "single",
+      "stem": "Which HTTP verb + status code pair correctly creates a new device resource?",
+      "options": [
+        {
+          "id": "A",
+          "text": "GET, 200"
+        },
+        {
+          "id": "B",
+          "text": "POST, 201"
+        },
+        {
+          "id": "C",
+          "text": "PUT, 404"
+        },
+        {
+          "id": "D",
+          "text": "DELETE, 204"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. POST creates a resource and returns 201 Created. GET reads (200), DELETE removes (204), PUT updates — 404 is \"not found.\" The exam pairs verbs with status codes."
+    },
+    {
+      "id": "D2-Q2",
+      "domain": "2",
+      "topic": "2.1",
+      "type": "multi",
+      "stem": "Which are correct OpenAPI/REST concepts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "OpenAPI describes the API contract (paths, methods, schemas)"
+        },
+        {
+          "id": "B",
+          "text": "A 401 status means \"unauthorized\""
+        },
+        {
+          "id": "C",
+          "text": "REST resources are modeled as URLs"
+        },
+        {
+          "id": "D",
+          "text": "OpenAPI requires the server to be written in Java"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. OpenAPI is a language-agnostic contract; 401 = unauthorized; REST resources are URLs. D is wrong — OpenAPI is language-agnostic (Flask/FastAPI/etc. all produce it)."
+    },
+    {
+      "id": "D2-Q3",
+      "domain": "2",
+      "topic": "2.1",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the REST request lifecycle in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Return structured JSON + status code"
+        },
+        {
+          "id": "2",
+          "text": "Parse the incoming request (path, method, body, headers)"
+        },
+        {
+          "id": "3",
+          "text": "Route the request to the matching endpoint handler"
+        },
+        {
+          "id": "4",
+          "text": "Validate the request payload"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "4",
+        "1"
+      ],
+      "explanation": "Correct order: Parse request → Route to handler → Validate payload → Return JSON + status. The request lifecycle is parse, route, validate, then respond."
+    },
+    {
+      "id": "D2-Q4",
+      "domain": "2",
+      "topic": "2.2",
+      "type": "single",
+      "stem": "How should a CLI obtain the API token it uses to call the REST API?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Hardcode it in the script and commit"
+        },
+        {
+          "id": "B",
+          "text": "Read it from an environment variable / secret store, never committed"
+        },
+        {
+          "id": "C",
+          "text": "Put it in a comment in the script"
+        },
+        {
+          "id": "D",
+          "text": "Store it in the device running-config"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Secrets belong in an environment variable / secret store, injected at runtime — never committed. Hardcoding (A) leaks credentials; comments (C) and running-config (D) are not secure secret storage."
+    },
+    {
+      "id": "D2-Q5",
+      "domain": "2",
+      "topic": "2.2",
+      "type": "matrix",
+      "stem": "Tick the correct CLI concern for each task:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Parse get/list/add subcommands and flags"
+        },
+        {
+          "id": "r2",
+          "text": "Call the REST API over HTTP"
+        },
+        {
+          "id": "r3",
+          "text": "Exit non-zero with a message on a 404"
+        },
+        {
+          "id": "r4",
+          "text": "Obtain the API token securely"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Argument parsing"
+        },
+        {
+          "id": "c2",
+          "text": "HTTP client"
+        },
+        {
+          "id": "c3",
+          "text": "Error handling"
+        },
+        {
+          "id": "c4",
+          "text": "Secret storage"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Subcommands/flags → argument parsing (argparse/Click); call REST API → HTTP client (requests/httpx); exit on 404 → error handling; token securely → secret storage (env/secret store)."
+    },
+    {
+      "id": "D2-Q6",
+      "domain": "2",
+      "topic": "2.3",
+      "type": "single",
+      "stem": "How does a GraphQL client retrieve data?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Call many endpoints, one per resource"
+        },
+        {
+          "id": "B",
+          "text": "Send a query/mutation to a single endpoint and shape the response with the query"
+        },
+        {
+          "id": "C",
+          "text": "Use SOAP envelopes"
+        },
+        {
+          "id": "D",
+          "text": "Open an SSH session"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. GraphQL uses a single endpoint with a query language; the query shapes the nested response. REST (A) uses multiple endpoints per resource; SOAP (C) and SSH (D) are unrelated."
+    },
+    {
+      "id": "D2-Q7",
+      "domain": "2",
+      "topic": "2.3",
+      "type": "matrix",
+      "stem": "Tick the correct API style for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Many endpoints, one per resource, verb-driven"
+        },
+        {
+          "id": "r2",
+          "text": "Single endpoint, query shapes the response"
+        },
+        {
+          "id": "r3",
+          "text": "Need nested fields in one request"
+        },
+        {
+          "id": "r4",
+          "text": "Cache per-endpoint with standard HTTP caching"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "REST"
+        },
+        {
+          "id": "c2",
+          "text": "GraphQL"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c2"
+        },
+        {
+          "row": "r4",
+          "col": "c1"
+        }
+      ],
+      "explanation": "Many endpoints/verb-driven → REST; single endpoint/query → GraphQL; nested fields in one request → GraphQL; standard HTTP caching per endpoint → REST."
+    },
+    {
+      "id": "D2-Q8",
+      "domain": "2",
+      "topic": "2.4",
+      "type": "single",
+      "stem": "Which MCP capability controls who may call a tool?",
+      "options": [
+        {
+          "id": "A",
+          "text": "2.4.b Elicitations"
+        },
+        {
+          "id": "B",
+          "text": "2.4.a Authentication & Authorization"
+        },
+        {
+          "id": "C",
+          "text": "2.4.c Logging/Auditing"
+        },
+        {
+          "id": "D",
+          "text": "2.4.e Structured I/O"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. 2.4.a Authentication & Authorization controls who may call a tool (OAuth/bearer, per-user scope). Elicitation gathers missing input; logging records calls; structured I/O shapes data."
+    },
+    {
+      "id": "D2-Q9",
+      "domain": "2",
+      "topic": "2.4",
+      "type": "drag",
+      "subtype": "match",
+      "stem": "Match each MCP capability (2.4.a–e) to its purpose:",
+      "left": [
+        {
+          "id": "L1",
+          "text": "2.4.a Authentication/Authorization"
+        },
+        {
+          "id": "L2",
+          "text": "2.4.b Elicitations"
+        },
+        {
+          "id": "L3",
+          "text": "2.4.c Logging/Auditing"
+        },
+        {
+          "id": "L4",
+          "text": "2.4.d Custom metadata"
+        },
+        {
+          "id": "L5",
+          "text": "2.4.e Structured I/O"
+        }
+      ],
+      "right": [
+        {
+          "id": "R1",
+          "text": "control who may call the tool"
+        },
+        {
+          "id": "R2",
+          "text": "gather missing input mid-call"
+        },
+        {
+          "id": "R3",
+          "text": "record every call for accountability"
+        },
+        {
+          "id": "R4",
+          "text": "carry context between client/server"
+        },
+        {
+          "id": "R5",
+          "text": "shape data inputs/outputs"
+        }
+      ],
+      "matches": {
+        "L1": "R1",
+        "L2": "R2",
+        "L3": "R3",
+        "L4": "R4",
+        "L5": "R5"
+      },
+      "explanation": "2.4.a → control who may call; 2.4.b → gather missing input mid-call; 2.4.c → record every call for accountability; 2.4.d → carry context between client/server; 2.4.e → shape data I/O. This mapping is the heart of topic 2.4."
+    },
+    {
+      "id": "D2-Q10",
+      "domain": "2",
+      "topic": "2.4",
+      "type": "multi",
+      "stem": "Which are key guardrails for an MCP-backed agentic solution? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require authentication on every tool"
+        },
+        {
+          "id": "B",
+          "text": "Validate tool inputs (structured schemas)"
+        },
+        {
+          "id": "C",
+          "text": "Log/audit every call"
+        },
+        {
+          "id": "D",
+          "text": "Allow private data + untrusted content + external comms in one agent"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Guardrails: require auth, validate inputs, log/audit. D is wrong — the \"lethal trifecta\" (private data + untrusted content + external comms) you must avoid, not a guardrail."
+    },
+    {
+      "id": "D2-Q11",
+      "domain": "2",
+      "topic": "2.4",
+      "type": "single",
+      "stem": "Which MCP transport is used to run a server locally over standard I/O?",
+      "options": [
+        {
+          "id": "A",
+          "text": "stdio"
+        },
+        {
+          "id": "B",
+          "text": "SOAP"
+        },
+        {
+          "id": "C",
+          "text": "FTP"
+        },
+        {
+          "id": "D",
+          "text": "SNMP"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "explanation": "A. MCP servers run over stdio (local standard I/O) or Streamable HTTP. SOAP/FTP/SNMP are unrelated protocols."
+    },
+    {
+      "id": "D2-Q12",
+      "domain": "2",
+      "topic": "2.5",
+      "type": "single",
+      "stem": "Which XPath filter reads only the GigabitEthernet0/1 interface subtree from the running config?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<filter type=\"subtree\"><interfaces><interface><name>GigabitEthernet0/1</name></interface></interfaces></filter>"
+        },
+        {
+          "id": "B",
+          "text": "<filter type=\"subtree\"><interfaces/></filter>"
+        },
+        {
+          "id": "C",
+          "text": "No filter (read everything)"
+        },
+        {
+          "id": "D",
+          "text": "<filter type=\"node\">*</filter>"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "explanation": "A. A subtree filter naming the specific interface returns only that interface's subtree. An empty <interfaces/> (B) matches all interfaces; no filter (C) reads everything; a wildcard node filter (D) is too broad."
+    },
+    {
+      "id": "D2-Q13",
+      "domain": "2",
+      "topic": "2.5",
+      "type": "multi",
+      "stem": "Which are valid XPath concepts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "// selects descendant elements anywhere in the tree"
+        },
+        {
+          "id": "B",
+          "text": "[@attr='v'] is a predicate on an attribute"
+        },
+        {
+          "id": "C",
+          "text": "subtree filter type returns the matched subtree"
+        },
+        {
+          "id": "D",
+          "text": "XPath works on the JSON body only"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. // = descendant, [@attr='v'] = predicate, subtree returns the subtree. D is wrong — XPath applies to the XML data tree (NETCONF), not JSON bodies."
+    },
+    {
+      "id": "D2-Q14",
+      "domain": "2",
+      "topic": "2.6",
+      "type": "single",
+      "stem": "What drives the device configuration in a well-designed NETCONF/RESTCONF solution?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Hand-editing running-config per device"
+        },
+        {
+          "id": "B",
+          "text": "A source of truth (NetBox/YANG model) that generates payloads"
+        },
+        {
+          "id": "C",
+          "text": "Each engineer's local notes"
+        },
+        {
+          "id": "D",
+          "text": "Random CLI commands"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The solution is driven by a source of truth (NetBox/YANG model) that generates the NETCONF/RESTCONF payload, giving consistency and repeatability. Hand-edits (A), local notes (C), and random commands (D) increase drift and risk."
+    },
+    {
+      "id": "D2-Q15",
+      "domain": "2",
+      "topic": "2.6",
+      "type": "multi",
+      "stem": "Which are correct YANG/RESTCONF facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "YANG models describe config/state data trees"
+        },
+        {
+          "id": "B",
+          "text": "RESTCONF is a RESTful mapping of NETCONF"
+        },
+        {
+          "id": "C",
+          "text": "YANG analysis tools help build XML/JSON payloads from a model"
+        },
+        {
+          "id": "D",
+          "text": "NETCONF requires the device to support SSH only"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. YANG describes data trees; RESTCONF is a RESTful NETCONF mapping; analysis tools build payloads. D is wrong — NETCONF/RESTCONF typically run over SSH/HTTPS, but \"SSH only\" is not a defining requirement."
+    },
+    {
+      "id": "D2-Q16",
+      "domain": "2",
+      "topic": "2.7",
+      "type": "single",
+      "stem": "Which Ansible connection plugin is appropriate for a REST/JSON network API?",
+      "options": [
+        {
+          "id": "A",
+          "text": "network_cli"
+        },
+        {
+          "id": "B",
+          "text": "httpapi"
+        },
+        {
+          "id": "C",
+          "text": "netconf"
+        },
+        {
+          "id": "D",
+          "text": "local"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. httpapi is for REST/JSON APIs; network_cli is CLI over SSH; netconf is XML/YANG NETCONF; local runs on the control node. Match the plugin to the target's transport."
+    },
+    {
+      "id": "D2-Q17",
+      "domain": "2",
+      "topic": "2.7",
+      "type": "matrix",
+      "stem": "Tick the correct Ansible construct for each need:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Iterate over a list of interfaces"
+        },
+        {
+          "id": "r2",
+          "text": "Skip disabled interfaces"
+        },
+        {
+          "id": "r3",
+          "text": "Label each loop iteration"
+        },
+        {
+          "id": "r4",
+          "text": "Render config from variables"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "loop"
+        },
+        {
+          "id": "c2",
+          "text": "when"
+        },
+        {
+          "id": "c3",
+          "text": "loop_control"
+        },
+        {
+          "id": "c4",
+          "text": "template (Jinja2)"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Iterate list → loop; skip disabled → when; label iteration → loop_control.label; render config from vars → template (Jinja2)."
+    },
+    {
+      "id": "D2-Q18",
+      "domain": "2",
+      "topic": "2.8",
+      "type": "single",
+      "stem": "What is OpenTofu?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A commercial fork of Terraform with a proprietary license"
+        },
+        {
+          "id": "B",
+          "text": "An open-source fork of Terraform (Linux Foundation, MPL 2.0) created after HashiCorp's BSL move"
+        },
+        {
+          "id": "C",
+          "text": "A Cisco NSO replacement"
+        },
+        {
+          "id": "D",
+          "text": "A Python testing framework"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. OpenTofu is the open-source fork (Linux Foundation, MPL 2.0), created in response to HashiCorp's 2023 license change (MPL → BSL). It keeps HCL syntax/state/provider compatibility — a drop-in alternative."
+    },
+    {
+      "id": "D2-Q19",
+      "domain": "2",
+      "topic": "2.8",
+      "type": "matrix",
+      "stem": "Tick the correct Terraform construct for each task:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Declare new infra to create/manage"
+        },
+        {
+          "id": "r2",
+          "text": "Read existing infrastructure"
+        },
+        {
+          "id": "r3",
+          "text": "Provision multiple identical instances"
+        },
+        {
+          "id": "r4",
+          "text": "Inspect/drift-check what's provisioned"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "resource"
+        },
+        {
+          "id": "c2",
+          "text": "data"
+        },
+        {
+          "id": "c3",
+          "text": "count/for_each"
+        },
+        {
+          "id": "c4",
+          "text": "terraform state"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Declare/create → resource; read existing → data; multiple instances → count/for_each; inspect/drift → terraform state CLI / state file."
+    },
+    {
+      "id": "D2-Q20",
+      "domain": "2",
+      "topic": "2.9",
+      "type": "single",
+      "stem": "In v1.2, which Cisco solution replaces NSO for ACI/SD-WAN IaC?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cisco NSO service packages"
+        },
+        {
+          "id": "B",
+          "text": "Cisco Network as Code (NaC)"
+        },
+        {
+          "id": "C",
+          "text": "pyATS"
+        },
+        {
+          "id": "D",
+          "text": "Netmiko"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. NaC replaced Cisco NSO in v1.2 for ACI/SD-WAN environments. NSO (A) was the v1.1 approach; pyATS (C) tests; Netmiko (D) is a connection library. Classic plausible distractor if you studied v1.1."
+    },
+    {
+      "id": "D2-Q21",
+      "domain": "2",
+      "topic": "2.9",
+      "type": "multi",
+      "stem": "Which are correct NaC facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "NaC defines desired state in data files mapped to Terraform modules/resources"
+        },
+        {
+          "id": "B",
+          "text": "nac-validate performs syntactic/semantic validation of the data model"
+        },
+        {
+          "id": "C",
+          "text": "NaC applies IaC principles to ACI and Catalyst SD-WAN"
+        },
+        {
+          "id": "D",
+          "text": "NaC requires hand-editing each device's running-config"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. NaC defines desired state in data files (mapped to Terraform), nac-validate validates the model, and it covers ACI + SD-WAN. D is wrong — NaC is the opposite of hand-editing; it is driven by the source of truth."
+    },
+    {
+      "id": "D2-Q22",
+      "domain": "2",
+      "topic": "2.9",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the NaC change workflow in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Deploy via the pipeline"
+        },
+        {
+          "id": "2",
+          "text": "Define desired state in data files (instances + defaults)"
+        },
+        {
+          "id": "3",
+          "text": "Run nac-validate (syntactic/semantic checks)"
+        },
+        {
+          "id": "4",
+          "text": "Framework maps data -> Terraform modules/resources"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "4",
+        "1"
+      ],
+      "explanation": "Correct order: Define desired state → nac-validate → map data to Terraform → deploy via pipeline. Validation gates the deploy; deploying before validating risks outages."
+    },
+    {
+      "id": "D2-Q23",
+      "domain": "2",
+      "topic": "2.4",
+      "type": "single",
+      "stem": "Which MCP capability gathers missing input from the user mid-call rather than failing?",
+      "options": [
+        {
+          "id": "A",
+          "text": "2.4.a Authentication/Authorization"
+        },
+        {
+          "id": "B",
+          "text": "2.4.b Elicitations"
+        },
+        {
+          "id": "C",
+          "text": "2.4.c Logging/Auditing"
+        },
+        {
+          "id": "D",
+          "text": "2.4.d Custom metadata"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. 2.4.b Elicitations let the server request more input from the user mid-call, rather than failing. Auth (A) controls access; logging (C) records calls; metadata (D) carries context."
+    },
+    {
+      "id": "D2-Q24",
+      "domain": "2",
+      "topic": "2.8",
+      "type": "multi",
+      "stem": "Which are valid Terraform loop/state facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "count and for_each provision multiple resources"
+        },
+        {
+          "id": "B",
+          "text": "data sources read existing infrastructure"
+        },
+        {
+          "id": "C",
+          "text": "Terraform tracks provisioned resources in a state file"
+        },
+        {
+          "id": "D",
+          "text": "Terraform requires manual per-resource SSH configuration"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. count/for_each provision multiple resources; data reads existing infra; Terraform tracks state in a state file. D is wrong — Terraform manages infra declaratively, not via manual per-resource SSH."
+    },
+    {
+      "id": "D3-Q1",
+      "domain": "3",
+      "topic": "3.1",
+      "type": "single",
+      "stem": "Which library wraps the Catalyst Center REST APIs and handles rate-limit/token refresh automatically?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cobra SDK"
+        },
+        {
+          "id": "B",
+          "text": "catalystcentersdk"
+        },
+        {
+          "id": "C",
+          "text": "splunk-sdk"
+        },
+        {
+          "id": "D",
+          "text": "pyaci"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. catalystcentersdk wraps all Catalyst Center REST APIs, reads credentials from env vars, handles rate-limit responses automatically, and refreshes tokens when invalid. Cobra/pyaci are ACI; splunk-sdk is Splunk."
+    },
+    {
+      "id": "D3-Q2",
+      "domain": "3",
+      "topic": "3.1",
+      "type": "multi",
+      "stem": "Which are valid troubleshooting steps for a failing Cisco API script? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Verify credentials are read from env vars (not hardcoded)"
+        },
+        {
+          "id": "B",
+          "text": "Check whether the failure is auth vs rate-limit vs token expiry"
+        },
+        {
+          "id": "C",
+          "text": "Rely on the SDK's automatic rate-limit/token handling where available"
+        },
+        {
+          "id": "D",
+          "text": "Hand-edit the device config to bypass the API"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Troubleshoot by isolating the layer (auth/rate-limit/token), using env-var credentials, and leveraging SDK auto-handling. D is wrong — hand-editing bypasses the API and increases drift."
+    },
+    {
+      "id": "D3-Q3",
+      "domain": "3",
+      "topic": "3.1",
+      "type": "matrix",
+      "stem": "Tick the correct SDK/library for each Cisco platform:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Cisco ACI (APIC)"
+        },
+        {
+          "id": "r2",
+          "text": "Cisco Catalyst Center"
+        },
+        {
+          "id": "r3",
+          "text": "Splunk Enterprise"
+        },
+        {
+          "id": "r4",
+          "text": "Cisco Secure Firewall Management Center"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Cobra/pyaci"
+        },
+        {
+          "id": "c2",
+          "text": "catalystcentersdk"
+        },
+        {
+          "id": "c3",
+          "text": "splunk-sdk"
+        },
+        {
+          "id": "c4",
+          "text": "FMC REST API"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "ACI → Cobra/pyaci; Catalyst Center → catalystcentersdk; Splunk → splunk-sdk; Secure FMC → FMC REST API via requests."
+    },
+    {
+      "id": "D3-Q4",
+      "domain": "3",
+      "topic": "3.2",
+      "type": "single",
+      "stem": "Which tool provides diff/commit/rollback for IOS XE config changes?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Netmiko"
+        },
+        {
+          "id": "B",
+          "text": "NAPALM"
+        },
+        {
+          "id": "C",
+          "text": "argparse"
+        },
+        {
+          "id": "D",
+          "text": "splunk-sdk"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. NAPALM provides a common API with diff/commit/rollback across vendors (including IOS). Netmiko is a connection library (no commit semantics); argparse is CLI parsing; splunk-sdk is Splunk."
+    },
+    {
+      "id": "D3-Q5",
+      "domain": "3",
+      "topic": "3.2",
+      "type": "matrix",
+      "stem": "Tick the correct IOS XE component for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Create a new access VLAN"
+        },
+        {
+          "id": "r2",
+          "text": "Block a specific subnet"
+        },
+        {
+          "id": "r3",
+          "text": "Establish a BGP session with a peer"
+        },
+        {
+          "id": "r4",
+          "text": "Add a route to a remote prefix"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Interfaces"
+        },
+        {
+          "id": "c2",
+          "text": "Static routes"
+        },
+        {
+          "id": "c3",
+          "text": "VLANs"
+        },
+        {
+          "id": "c4",
+          "text": "ACLs"
+        },
+        {
+          "id": "c5",
+          "text": "BGP peering"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c3"
+        },
+        {
+          "row": "r2",
+          "col": "c4"
+        },
+        {
+          "row": "r3",
+          "col": "c5"
+        },
+        {
+          "row": "r4",
+          "col": "c2"
+        }
+      ],
+      "explanation": "New access VLAN → VLANs (3.2.c); block subnet → ACLs (3.2.d); BGP session → BGP peering (3.2.e); route to prefix → static routes (3.2.b)."
+    },
+    {
+      "id": "D3-Q6",
+      "domain": "3",
+      "topic": "3.2",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the IOS XE automation workflow in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Commit with rollback available"
+        },
+        {
+          "id": "2",
+          "text": "Read desired config from source of truth (NetBox/YANG)"
+        },
+        {
+          "id": "3",
+          "text": "Generate candidate config (diff)"
+        },
+        {
+          "id": "4",
+          "text": "Validate (lint/dry-run)"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "4",
+        "1"
+      ],
+      "explanation": "Correct order: read config from source of truth → generate candidate config (diff) → validate → commit with rollback. Validation gates the commit."
+    },
+    {
+      "id": "D3-Q7",
+      "domain": "3",
+      "topic": "3.3",
+      "type": "single",
+      "stem": "Which pyATS component converts unstructured CLI output into structured data?",
+      "options": [
+        {
+          "id": "A",
+          "text": "AEtest"
+        },
+        {
+          "id": "B",
+          "text": "Genie"
+        },
+        {
+          "id": "C",
+          "text": "Testbed file"
+        },
+        {
+          "id": "D",
+          "text": "NAPALM"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Genie is the parser/models library that converts CLI output to structured data (parse(), learn(), api()). AEtest is the test structure; the testbed file describes devices; NAPALM is an abstraction library (not pyATS)."
+    },
+    {
+      "id": "D3-Q8",
+      "domain": "3",
+      "topic": "3.3",
+      "type": "multi",
+      "stem": "Which are correct pyATS facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "A testbed file is YAML describing devices/credentials/OS"
+        },
+        {
+          "id": "B",
+          "text": "AEtest is used to develop/execute test jobs and scripts"
+        },
+        {
+          "id": "C",
+          "text": "Genie parses CLI output into structured data"
+        },
+        {
+          "id": "D",
+          "text": "pyATS requires the device to run SNMP only"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Testbed = YAML device description; AEtest = test jobs/scripts; Genie = CLI→structured-data. D is wrong — pyATS connects via CLI/SSH (or APIs), not SNMP-only."
+    },
+    {
+      "id": "D3-Q9",
+      "domain": "3",
+      "topic": "3.3",
+      "type": "matrix",
+      "stem": "Tick the correct pyATS component for each task:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Describe devices/credentials/OS in YAML"
+        },
+        {
+          "id": "r2",
+          "text": "Convert CLI output to structured data"
+        },
+        {
+          "id": "r3",
+          "text": "Develop/execute test jobs to verify health"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Testbed file"
+        },
+        {
+          "id": "c2",
+          "text": "Genie"
+        },
+        {
+          "id": "c3",
+          "text": "AEtest"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        }
+      ],
+      "explanation": "Testbed file describes devices/credentials/OS; Genie parses CLI output; AEtest develops/executes test jobs."
+    },
+    {
+      "id": "D3-Q10",
+      "domain": "3",
+      "topic": "3.4",
+      "type": "single",
+      "stem": "Which telemetry interface works when the device is behind NAT/firewall with no inbound ports?",
+      "options": [
+        {
+          "id": "A",
+          "text": "gNMI dial-in"
+        },
+        {
+          "id": "B",
+          "text": "gRPC dial-out"
+        },
+        {
+          "id": "C",
+          "text": "SNMP polling"
+        },
+        {
+          "id": "D",
+          "text": "CLI scraping"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. gRPC dial-out lets the device open the session to the collector (device → collector), so devices behind NAT/firewall need no inbound ports. gNMI dial-in requires the collector to reach the device inbound."
+    },
+    {
+      "id": "D3-Q11",
+      "domain": "3",
+      "topic": "3.4",
+      "type": "matrix",
+      "stem": "Tick the correct telemetry interface for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Collector connects to device"
+        },
+        {
+          "id": "r2",
+          "text": "Device connects to collector (behind NAT)"
+        },
+        {
+          "id": "r3",
+          "text": "NETCONF-based subscription"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "gNMI dial-in"
+        },
+        {
+          "id": "c2",
+          "text": "gRPC dial-out"
+        },
+        {
+          "id": "c3",
+          "text": "NETCONF dial-in"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        }
+      ],
+      "explanation": "Collector→device → gNMI dial-in; device→collector (behind NAT) → gRPC dial-out; NETCONF-based subscription → NETCONF dial-in."
+    },
+    {
+      "id": "D3-Q12",
+      "domain": "3",
+      "topic": "3.4",
+      "type": "single",
+      "stem": "Which gNMI RPC is the telemetry (Subscribe) operation?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Capabilities"
+        },
+        {
+          "id": "B",
+          "text": "Get"
+        },
+        {
+          "id": "C",
+          "text": "Set"
+        },
+        {
+          "id": "D",
+          "text": "Subscribe"
+        }
+      ],
+      "answer": [
+        "D"
+      ],
+      "explanation": "D. Telemetry is the Subscribe RPC in the gNMI surface (Capabilities, Get, Set, Subscribe)."
+    },
+    {
+      "id": "D3-Q13",
+      "domain": "3",
+      "topic": "3.5",
+      "type": "single",
+      "stem": "Which stack receives the telemetry stream and stores it for Grafana dashboards?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cobra SDK"
+        },
+        {
+          "id": "B",
+          "text": "Telegraf (cisco_telemetry_mdt) → InfluxDB → Grafana"
+        },
+        {
+          "id": "C",
+          "text": "splunk-sdk"
+        },
+        {
+          "id": "D",
+          "text": "pyATS"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The TIG stack (Telegraf, InfluxDB, Grafana): Telegraf's cisco_telemetry_mdt input receives the stream and stores it in InfluxDB; Grafana renders dashboards."
+    },
+    {
+      "id": "D3-Q14",
+      "domain": "3",
+      "topic": "3.5",
+      "type": "multi",
+      "stem": "Which are correct MDT subscription facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "The metric path is found by inspecting the YANG model (module → grouping → leaf)"
+        },
+        {
+          "id": "B",
+          "text": "Encoding must be kvGPB when using the gRPC transport"
+        },
+        {
+          "id": "C",
+          "text": "Frequency is configured in 100ths of a second"
+        },
+        {
+          "id": "D",
+          "text": "SNMP polling is the recommended model-driven push method"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. The metric path comes from the YANG model; gRPC uses kvGPB encoding; frequency is in 100ths of a second. D is wrong — SNMP polling is what MDT replaces; MDT pushes model-driven updates."
+    },
+    {
+      "id": "D3-Q15",
+      "domain": "3",
+      "topic": "3.5",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the MDT subscription configuration in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Set receiver IP/port + protocol"
+        },
+        {
+          "id": "2",
+          "text": "Identify the YANG metric path (module → grouping → leaf)"
+        },
+        {
+          "id": "3",
+          "text": "Set encoding (kvGPB for gRPC) + XPath filter"
+        },
+        {
+          "id": "4",
+          "text": "Set stream type + frequency"
+        }
+      ],
+      "correctOrder": [
+        "2",
+        "3",
+        "4",
+        "1"
+      ],
+      "explanation": "Correct order: identify the YANG metric path → set encoding + XPath filter → set stream type + frequency → set receiver IP/port + protocol. Order matters for a valid subscription."
+    },
+    {
+      "id": "D3-Q16",
+      "domain": "3",
+      "topic": "3.5",
+      "type": "single",
+      "stem": "What does the Telegraf cisco_telemetry_mdt input module do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Sends CLI commands to the device"
+        },
+        {
+          "id": "B",
+          "text": "Receives the telemetry stream and stores it (e.g. in InfluxDB)"
+        },
+        {
+          "id": "C",
+          "text": "Parses YANG models into Python objects"
+        },
+        {
+          "id": "D",
+          "text": "Replaces SNMP polling on the device"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Telegraf's cisco_telemetry_mdt input receives the telemetry stream and stores it (e.g. in InfluxDB) for Grafana. It does not send CLI, parse YANG into Python, or replace SNMP."
+    },
+    {
+      "id": "D3-Q17",
+      "domain": "3",
+      "topic": "3.1",
+      "type": "single",
+      "stem": "Which SDK is used for Cisco ACI (APIC) automation?",
+      "options": [
+        {
+          "id": "A",
+          "text": "catalystcentersdk"
+        },
+        {
+          "id": "B",
+          "text": "Cobra SDK / pyaci"
+        },
+        {
+          "id": "C",
+          "text": "splunk-sdk"
+        },
+        {
+          "id": "D",
+          "text": "NAPALM"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Cobra SDK / pyaci are the Python tools for Cisco ACI (APIC) automation. catalystcentersdk is Catalyst Center; splunk-sdk is Splunk; NAPALM is an abstraction library."
+    },
+    {
+      "id": "D3-Q18",
+      "domain": "3",
+      "topic": "3.2",
+      "type": "multi",
+      "stem": "Which are valid IOS XE automation components (3.2.a–g)? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Interfaces and static routes"
+        },
+        {
+          "id": "B",
+          "text": "VLANs and access control lists"
+        },
+        {
+          "id": "C",
+          "text": "BGP peering and routing tables"
+        },
+        {
+          "id": "D",
+          "text": "Kubernetes deployment tasks"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. IOS XE components (3.2.a–g): interfaces/static routes, VLANs/ACLs, BGP peering/routing tables. D is wrong — Kubernetes deployment tasks were removed in v1.2."
+    },
+    {
+      "id": "D3-Q19",
+      "domain": "3",
+      "topic": "3.4",
+      "type": "multi",
+      "stem": "Which are correct model-driven telemetry facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "MDT replaces SNMP polling by pushing structured updates"
+        },
+        {
+          "id": "B",
+          "text": "gNMI dial-in means the collector connects to the device"
+        },
+        {
+          "id": "C",
+          "text": "gRPC dial-out means the device connects to the collector"
+        },
+        {
+          "id": "D",
+          "text": "Telemetry requires the device to run CLI scraping only"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. MDT replaces SNMP polling by pushing updates; dial-in = collector→device; dial-out = device→collector. D is wrong — telemetry is model-driven push, not CLI scraping."
+    },
+    {
+      "id": "D3-Q20",
+      "domain": "3",
+      "topic": "3.5",
+      "type": "matrix",
+      "stem": "Tick the correct MDT subscription element for each need:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Locate the CPU metric element"
+        },
+        {
+          "id": "r2",
+          "text": "Select which metrics to stream"
+        },
+        {
+          "id": "r3",
+          "text": "Choose wire encoding for gRPC"
+        },
+        {
+          "id": "r4",
+          "text": "Control how often updates arrive"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "YANG model"
+        },
+        {
+          "id": "c2",
+          "text": "XPath filter"
+        },
+        {
+          "id": "c3",
+          "text": "Encoding"
+        },
+        {
+          "id": "c4",
+          "text": "Frequency"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "YANG model identifies the metric element; the XPath filter selects which metrics stream; encoding (kvGPB for gRPC) sets wire format; frequency controls update cadence."
+    },
+    {
+      "id": "D4-Q1",
+      "domain": "4",
+      "topic": "4.1",
+      "type": "single",
+      "stem": "Which approach best reduces the final image size?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add more RUN layers to the final image"
+        },
+        {
+          "id": "B",
+          "text": "Use a multi-stage build: compile in a builder stage, copy only the artifact into a slim final image"
+        },
+        {
+          "id": "C",
+          "text": "Use RUN cd … && … instead of WORKDIR"
+        },
+        {
+          "id": "D",
+          "text": "Remove .dockerignore"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Multi-stage builds separate build from output — build tools/compilers live in the builder stage, and only the needed artifact is copied into a slim final image. More layers (A) grow the image; RUN cd (C) is an anti-pattern; removing .dockerignore (D) enlarges the build context."
+    },
+    {
+      "id": "D4-Q2",
+      "domain": "4",
+      "topic": "4.1",
+      "type": "multi",
+      "stem": "Which are correct Dockerfile facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "ENTRYPOINT sets the image's main command; CMD supplies default flags/args"
+        },
+        {
+          "id": "B",
+          "text": "CMD is overridden when you pass arguments at docker run"
+        },
+        {
+          "id": "C",
+          "text": "WORKDIR should use absolute paths rather than RUN cd …"
+        },
+        {
+          "id": "D",
+          "text": ".dockerignore adds files to the image"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. ENTRYPOINT = main command, CMD = default flags (overridden at run), WORKDIR = absolute paths. D is wrong — .dockerignore excludes files from the build context; it does not add anything to the image."
+    },
+    {
+      "id": "D4-Q3",
+      "domain": "4",
+      "topic": "4.1",
+      "type": "drag",
+      "subtype": "match",
+      "stem": "Match each Dockerfile instruction to its purpose:",
+      "left": [
+        {
+          "id": "L1",
+          "text": "RUN"
+        },
+        {
+          "id": "L2",
+          "text": "ENTRYPOINT"
+        },
+        {
+          "id": "L3",
+          "text": "CMD"
+        },
+        {
+          "id": "L4",
+          "text": "WORKDIR"
+        },
+        {
+          "id": "L5",
+          "text": "ENV"
+        }
+      ],
+      "right": [
+        {
+          "id": "R1",
+          "text": "execute a command in a new layer during the build"
+        },
+        {
+          "id": "R2",
+          "text": "set the image's main command"
+        },
+        {
+          "id": "R3",
+          "text": "supply default flags/args (overridden at docker run)"
+        },
+        {
+          "id": "R4",
+          "text": "set the working directory for subsequent instructions"
+        },
+        {
+          "id": "R5",
+          "text": "set environment variables that control the application"
+        }
+      ],
+      "matches": {
+        "L1": "R1",
+        "L2": "R2",
+        "L3": "R3",
+        "L4": "R4",
+        "L5": "R5"
+      },
+      "explanation": "RUN → execute a command in a new layer during the build; ENTRYPOINT → set the image's main command; CMD → supply default flags/args; WORKDIR → set the working directory; ENV → set environment variables."
+    },
+    {
+      "id": "D4-Q4",
+      "domain": "4",
+      "topic": "4.1",
+      "type": "matrix",
+      "stem": "Tick the correct Dockerfile instruction for each need:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Install a package during the build"
+        },
+        {
+          "id": "r2",
+          "text": "Set the container's main executable"
+        },
+        {
+          "id": "r3",
+          "text": "Provide default flags overridden at run"
+        },
+        {
+          "id": "r4",
+          "text": "Set the working directory for later instructions"
+        },
+        {
+          "id": "r5",
+          "text": "Persist data outside the container layer"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "RUN"
+        },
+        {
+          "id": "c2",
+          "text": "ENTRYPOINT"
+        },
+        {
+          "id": "c3",
+          "text": "CMD"
+        },
+        {
+          "id": "c4",
+          "text": "WORKDIR"
+        },
+        {
+          "id": "c5",
+          "text": "ENV"
+        },
+        {
+          "id": "c6",
+          "text": "VOLUME"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        },
+        {
+          "row": "r5",
+          "col": "c6"
+        }
+      ],
+      "explanation": "Install package → RUN; main executable → ENTRYPOINT; default flags → CMD; working dir → WORKDIR; persist data → VOLUME."
+    },
+    {
+      "id": "D4-Q5",
+      "domain": "4",
+      "topic": "4.2",
+      "type": "single",
+      "stem": "Which Compose command creates and starts all services in the stack?",
+      "options": [
+        {
+          "id": "A",
+          "text": "docker compose up"
+        },
+        {
+          "id": "B",
+          "text": "docker compose down"
+        },
+        {
+          "id": "C",
+          "text": "docker build"
+        },
+        {
+          "id": "D",
+          "text": "docker network prune"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "explanation": "A. docker compose up creates and starts all services (pulling missing images, creating networks and volumes, launching in dependency order). down removes them; build builds an image; network prune removes unused networks."
+    },
+    {
+      "id": "D4-Q6",
+      "domain": "4",
+      "topic": "4.2",
+      "type": "matrix",
+      "stem": "Tick the correct Compose element for each need:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Define the app and DB containers"
+        },
+        {
+          "id": "r2",
+          "text": "Persist DB data across restarts"
+        },
+        {
+          "id": "r3",
+          "text": "Isolate groups of containers"
+        },
+        {
+          "id": "r4",
+          "text": "Reach a service by name/alias on a shared network"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "services"
+        },
+        {
+          "id": "c2",
+          "text": "networks"
+        },
+        {
+          "id": "c3",
+          "text": "volumes"
+        },
+        {
+          "id": "c4",
+          "text": "links"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c3"
+        },
+        {
+          "row": "r3",
+          "col": "c2"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Define containers → services; persist data → volumes; isolate groups → networks; reach by name/alias → links (or shared default network)."
+    },
+    {
+      "id": "D4-Q7",
+      "domain": "4",
+      "topic": "4.2",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the Compose bring-up steps in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Launch containers in dependency order"
+        },
+        {
+          "id": "2",
+          "text": "Pull any missing images"
+        },
+        {
+          "id": "3",
+          "text": "Create the network and volume"
+        },
+        {
+          "id": "4",
+          "text": "Read compose.yaml and validate the services"
+        }
+      ],
+      "correctOrder": [
+        "4",
+        "2",
+        "3",
+        "1"
+      ],
+      "explanation": "Correct order: read/validate compose.yaml → pull missing images → create network and volume → launch containers in dependency order."
+    },
+    {
+      "id": "D4-Q8",
+      "domain": "4",
+      "topic": "4.3",
+      "type": "single",
+      "stem": "Which network driver removes isolation between container and host?",
+      "options": [
+        {
+          "id": "A",
+          "text": "bridge"
+        },
+        {
+          "id": "B",
+          "text": "host"
+        },
+        {
+          "id": "C",
+          "text": "none"
+        },
+        {
+          "id": "D",
+          "text": "overlay"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The host driver removes isolation and shares the host's network stack (no NAT) — useful for latency-sensitive workloads but trades away isolation. Bridge (A) is the isolated default with masquerading; none (C) gives no network; overlay (D) spans hosts."
+    },
+    {
+      "id": "D4-Q9",
+      "domain": "4",
+      "topic": "4.3",
+      "type": "multi",
+      "stem": "Which are correct bridge-network facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Bridge uses masquerading (NAT) to give containers external network access"
+        },
+        {
+          "id": "B",
+          "text": "Published ports expose container ports to the Docker host"
+        },
+        {
+          "id": "C",
+          "text": "Bridge blocks access from containers in other networks and from outside the host"
+        },
+        {
+          "id": "D",
+          "text": "Bridge containers are reachable from the internet without published ports"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Bridge uses masquerading for external access, published ports expose container ports, and it blocks access from other networks/outside. D is wrong — without published ports, bridge containers are not reachable from outside."
+    },
+    {
+      "id": "D4-Q10",
+      "domain": "4",
+      "topic": "4.3",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the steps to attach a Compose service to an existing external network in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Declare the network with external: true"
+        },
+        {
+          "id": "2",
+          "text": "Attach the service to that network"
+        },
+        {
+          "id": "3",
+          "text": "Ensure the network already exists on the host (docker network create)"
+        }
+      ],
+      "correctOrder": [
+        "3",
+        "1",
+        "2"
+      ],
+      "explanation": "Correct order: ensure the network exists → declare it with external: true → attach the service to it. If the network doesn't exist, Compose fails with a Network not found error."
+    },
+    {
+      "id": "D4-Q11",
+      "domain": "4",
+      "topic": "4.1",
+      "type": "single",
+      "stem": "What does the .dockerignore file do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Adds files to the build context"
+        },
+        {
+          "id": "B",
+          "text": "Excludes files/dirs from the build context so images stay small and builds fast"
+        },
+        {
+          "id": "C",
+          "text": "Sets the container's entry point"
+        },
+        {
+          "id": "D",
+          "text": "Defines Compose networks"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. .dockerignore excludes files/dirs from the build context (same syntax as .gitignore) so images stay small and builds fast. It does not add files, set entry points, or define networks."
+    },
+    {
+      "id": "D4-Q12",
+      "domain": "4",
+      "topic": "4.3",
+      "type": "matrix",
+      "stem": "Tick the correct Docker network driver for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Isolated default with NAT for external access"
+        },
+        {
+          "id": "r2",
+          "text": "Latency-sensitive: share the host's network stack"
+        },
+        {
+          "id": "r3",
+          "text": "No network access at all"
+        },
+        {
+          "id": "r4",
+          "text": "Attach to an existing network on the host"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "bridge"
+        },
+        {
+          "id": "c2",
+          "text": "host"
+        },
+        {
+          "id": "c3",
+          "text": "none"
+        },
+        {
+          "id": "c4",
+          "text": "external (Compose)"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Isolated default with NAT → bridge; latency-sensitive host stack → host; no network → none; attach to existing → external (Compose)."
+    },
+    {
+      "id": "D5-Q1",
+      "domain": "5",
+      "topic": "5.1",
+      "type": "single",
+      "stem": "Which OWASP practice is violated when a login error reveals which credential field was wrong?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Input validation"
+        },
+        {
+          "id": "B",
+          "text": "Authentication & password management (auth failure responses should not indicate which part was incorrect)"
+        },
+        {
+          "id": "C",
+          "text": "Access control"
+        },
+        {
+          "id": "D",
+          "text": "Communication security"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Auth failure responses should not indicate which part of the authentication data was incorrect — revealing \"invalid password\" aids enumeration. This is an authentication/password-management violation."
+    },
+    {
+      "id": "D5-Q2",
+      "domain": "5",
+      "topic": "5.1",
+      "type": "multi",
+      "stem": "Which are correct OWASP secure-coding practices? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "All validation failures should result in input rejection"
+        },
+        {
+          "id": "B",
+          "text": "Access controls should fail securely"
+        },
+        {
+          "id": "C",
+          "text": "Failed TLS connections should not fall back to an insecure connection"
+        },
+        {
+          "id": "D",
+          "text": "Error handlers should display stack-trace info for debugging"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Reject on validation failure, fail access controls securely, and never fall back from TLS to insecure. D is wrong — error handlers must NOT display debugging/stack-trace information."
+    },
+    {
+      "id": "D5-Q3",
+      "domain": "5",
+      "topic": "5.1",
+      "type": "drag",
+      "subtype": "match",
+      "stem": "Match each OWASP subtopic to its core requirement:",
+      "left": [
+        {
+          "id": "L1",
+          "text": "5.1.a Input validation"
+        },
+        {
+          "id": "L2",
+          "text": "5.1.b Authentication & password mgmt"
+        },
+        {
+          "id": "L3",
+          "text": "5.1.c Access control"
+        },
+        {
+          "id": "L4",
+          "text": "5.1.d Cryptographic practices"
+        },
+        {
+          "id": "L5",
+          "text": "5.1.e Error handling & logging"
+        },
+        {
+          "id": "L6",
+          "text": "5.1.f Communication security"
+        }
+      ],
+      "right": [
+        {
+          "id": "R1",
+          "text": "validate all data on a trusted system; reject failures"
+        },
+        {
+          "id": "R2",
+          "text": "require auth; fail securely; salted hashes; POST over TLS"
+        },
+        {
+          "id": "R3",
+          "text": "single authz component; fail securely; restrict to authorized users"
+        },
+        {
+          "id": "R4",
+          "text": "crypto fails securely; strong algorithms; validate certs"
+        },
+        {
+          "id": "R5",
+          "text": "no stack traces; deny by default; log on trusted system"
+        },
+        {
+          "id": "R6",
+          "text": "TLS always; no insecure fallback"
+        }
+      ],
+      "matches": {
+        "L1": "R1",
+        "L2": "R2",
+        "L3": "R3",
+        "L4": "R4",
+        "L5": "R5",
+        "L6": "R6"
+      },
+      "explanation": "5.1.a → validate on trusted system/reject failures; 5.1.b → require auth/fail securely/salted hashes/POST over TLS; 5.1.c → single authz component/fail securely/restrict access; 5.1.d → crypto fails securely/strong algorithms/validate certs; 5.1.e → no stack traces/deny by default/log on trusted system; 5.1.f → TLS always/no insecure fallback."
+    },
+    {
+      "id": "D5-Q4",
+      "domain": "5",
+      "topic": "5.2",
+      "type": "single",
+      "stem": "Which OpenSSL command generates a private key and a CSR together?",
+      "options": [
+        {
+          "id": "A",
+          "text": "openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr"
+        },
+        {
+          "id": "B",
+          "text": "openssl verify CSR.csr"
+        },
+        {
+          "id": "C",
+          "text": "openssl enc -aes-256-cbc"
+        },
+        {
+          "id": "D",
+          "text": "openssl dgst -sha256"
+        }
+      ],
+      "answer": [
+        "A"
+      ],
+      "explanation": "A. openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr generates a 2048-bit RSA private key and a CSR in one command. verify checks a cert, enc encrypts, dgst hashes — none produce a CSR."
+    },
+    {
+      "id": "D5-Q5",
+      "domain": "5",
+      "topic": "5.2",
+      "type": "multi",
+      "stem": "Which are correct CSR/certificate facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "A CSR contains the public key and a distinguished name"
+        },
+        {
+          "id": "B",
+          "text": "The Common Name field is required when submitting a CSR to a CA"
+        },
+        {
+          "id": "C",
+          "text": "The private key is kept secret and never sent to the CA"
+        },
+        {
+          "id": "D",
+          "text": "The CSR contains the private key"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. A CSR = public key + DN; Common Name is required; the private key stays secret. D is wrong — the CSR contains the public key, not the private key."
+    },
+    {
+      "id": "D5-Q6",
+      "domain": "5",
+      "topic": "5.2",
+      "type": "drag",
+      "subtype": "order",
+      "stem": "Arrange the CSR/certificate workflow in correct order:",
+      "items": [
+        {
+          "id": "1",
+          "text": "Install the certificate + key to secure the web app (TLS)"
+        },
+        {
+          "id": "2",
+          "text": "Send the CSR to the Certificate Authority"
+        },
+        {
+          "id": "3",
+          "text": "Generate a private key + CSR with openssl req"
+        }
+      ],
+      "correctOrder": [
+        "3",
+        "2",
+        "1"
+      ],
+      "explanation": "Correct order: generate key + CSR → send CSR to the CA → install the certificate + key. The CA signs the CSR into a certificate, which you then install to secure the app."
+    },
+    {
+      "id": "D5-Q7",
+      "domain": "5",
+      "topic": "5.3",
+      "type": "single",
+      "stem": "In the OAuth2+ client credentials flow, what does the client present to the resource server?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The client_secret in the URL"
+        },
+        {
+          "id": "B",
+          "text": "A short-lived access token in the Authorization header"
+        },
+        {
+          "id": "C",
+          "text": "The private key in the body"
+        },
+        {
+          "id": "D",
+          "text": "A CSR"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The client obtains a short-lived access token from the authorization server and presents it in the Authorization: Bearer header. The client_secret authenticates to the authorization server (not the resource server); a private key/CSR are for TLS, not OAuth2+."
+    },
+    {
+      "id": "D5-Q8",
+      "domain": "5",
+      "topic": "5.3",
+      "type": "multi",
+      "stem": "Which are correct OAuth2+ facts? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Access tokens are short-lived and scoped"
+        },
+        {
+          "id": "B",
+          "text": "The resource server validates the token and its scope"
+        },
+        {
+          "id": "C",
+          "text": "Tokens should be refreshed when expired"
+        },
+        {
+          "id": "D",
+          "text": "The client_secret is sent to the resource server as the access token"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Tokens are short-lived/scoped; the resource server validates token + scope; refresh on expiry. D is wrong — the client_secret authenticates to the authorization server to obtain a token; it is never itself the access token."
+    },
+    {
+      "id": "D5-Q9",
+      "domain": "5",
+      "topic": "5.4",
+      "type": "single",
+      "stem": "How should an application obtain its secrets?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Hardcode them in source and commit"
+        },
+        {
+          "id": "B",
+          "text": "Read them from a secret management system at runtime (never committed)"
+        },
+        {
+          "id": "C",
+          "text": "Put them in a comment in the source"
+        },
+        {
+          "id": "D",
+          "text": "Store them in the device running-config"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. Secrets belong in a secret management system (Vault/cloud/env injection), read at runtime — never committed. Hardcoding (A) leaks credentials; comments (C) and running-config (D) are not secure secret storage."
+    },
+    {
+      "id": "D5-Q10",
+      "domain": "5",
+      "topic": "5.4",
+      "type": "multi",
+      "stem": "Which are correct secret-management practices? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Never commit secrets to source control"
+        },
+        {
+          "id": "B",
+          "text": "Read secrets at runtime from the secure store"
+        },
+        {
+          "id": "C",
+          "text": "Rotate/revoke secrets on schedule"
+        },
+        {
+          "id": "D",
+          "text": "Store secrets in a public code comment for visibility"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Never commit secrets; read at runtime from the secure store; rotate/revoke on schedule. D is wrong — public comments leak secrets; that is the opposite of secure storage."
+    },
+    {
+      "id": "D5-Q11",
+      "domain": "5",
+      "topic": "5.5",
+      "type": "single",
+      "stem": "How is the auth token typically presented to a REST API?",
+      "options": [
+        {
+          "id": "A",
+          "text": "In the URL query string"
+        },
+        {
+          "id": "B",
+          "text": "In the Authorization header (e.g. Bearer <token>)"
+        },
+        {
+          "id": "C",
+          "text": "In the request body as plain text"
+        },
+        {
+          "id": "D",
+          "text": "In a cookie only"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The token is presented in the Authorization header (Bearer <token>). URL query strings (A) and bodies (C) leak/expose credentials; cookies (D) are session-oriented, not the standard bearer pattern."
+    },
+    {
+      "id": "D5-Q12",
+      "domain": "5",
+      "topic": "5.5",
+      "type": "multi",
+      "stem": "Which are correct REST API security practices? (Select all that apply)",
+      "options": [
+        {
+          "id": "A",
+          "text": "Present the token in the Authorization header"
+        },
+        {
+          "id": "B",
+          "text": "Use TLS for all authenticated/sensitive traffic (no insecure fallback)"
+        },
+        {
+          "id": "C",
+          "text": "Read secrets from a secure store (never hardcoded)"
+        },
+        {
+          "id": "D",
+          "text": "Let access-control checks allow access by default on failure"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "explanation": "A, B, C. Token in the Authorization header, TLS always, secrets from a secure store. D is wrong — access controls must fail securely (deny by default), not allow on failure."
+    },
+    {
+      "id": "D5-Q13",
+      "domain": "5",
+      "topic": "5.5",
+      "type": "matrix",
+      "stem": "Tick the correct security practice for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Carry the auth token to the API"
+        },
+        {
+          "id": "r2",
+          "text": "Protect authenticated traffic in transit"
+        },
+        {
+          "id": "r3",
+          "text": "Avoid committing credentials"
+        },
+        {
+          "id": "r4",
+          "text": "Deny access when an authz check errors"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Token in header"
+        },
+        {
+          "id": "c2",
+          "text": "TLS"
+        },
+        {
+          "id": "c3",
+          "text": "Secret store"
+        },
+        {
+          "id": "c4",
+          "text": "Fail-secure access control"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c4"
+        }
+      ],
+      "explanation": "Carry auth token → token in header; protect traffic → TLS; avoid committing → secret store; deny on authz error → fail-secure access control."
+    },
+    {
+      "id": "D5-Q14",
+      "domain": "5",
+      "topic": "5.1",
+      "type": "matrix",
+      "stem": "Tick the correct OWASP subtopic for each requirement:",
+      "rows": [
+        {
+          "id": "r1",
+          "text": "Reject malformed input"
+        },
+        {
+          "id": "r2",
+          "text": "Use salted one-way password hashes"
+        },
+        {
+          "id": "r3",
+          "text": "Restrict services to authorized users"
+        },
+        {
+          "id": "r4",
+          "text": "Never fall back from TLS to insecure"
+        }
+      ],
+      "cols": [
+        {
+          "id": "c1",
+          "text": "Input validation"
+        },
+        {
+          "id": "c2",
+          "text": "Auth & password mgmt"
+        },
+        {
+          "id": "c3",
+          "text": "Access control"
+        },
+        {
+          "id": "c4",
+          "text": "Crypto"
+        },
+        {
+          "id": "c5",
+          "text": "Error handling & logging"
+        },
+        {
+          "id": "c6",
+          "text": "Communication security"
+        }
+      ],
+      "correct": [
+        {
+          "row": "r1",
+          "col": "c1"
+        },
+        {
+          "row": "r2",
+          "col": "c2"
+        },
+        {
+          "row": "r3",
+          "col": "c3"
+        },
+        {
+          "row": "r4",
+          "col": "c6"
+        }
+      ],
+      "explanation": "Reject malformed input → input validation; salted hashes → auth & password mgmt; restrict to authorized users → access control; no TLS fallback → communication security."
+    },
+    {
+      "id": "D5-Q15",
+      "domain": "5",
+      "topic": "5.2",
+      "type": "single",
+      "stem": "What does the Common Name (CN) field in a CSR specify?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The private key passphrase"
+        },
+        {
+          "id": "B",
+          "text": "The hostname/domain the certificate is issued for"
+        },
+        {
+          "id": "C",
+          "text": "The CA's signing algorithm"
+        },
+        {
+          "id": "D",
+          "text": "The token scope"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. The Common Name (CN) specifies the hostname/domain the certificate is issued for. It is not a passphrase, signing algorithm, or token scope."
+    },
+    {
+      "id": "D5-Q16",
+      "domain": "5",
+      "topic": "5.3",
+      "type": "single",
+      "stem": "In OAuth2+, what authenticates the client to the authorization server to obtain a token?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The access token"
+        },
+        {
+          "id": "B",
+          "text": "The client_id + client_secret (client credentials grant)"
+        },
+        {
+          "id": "C",
+          "text": "The CSR"
+        },
+        {
+          "id": "D",
+          "text": "The bearer header"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "B. In the client credentials grant, the client_id + client_secret authenticate the client to the authorization server to obtain a token. The access token is presented to the resource server, not used to authenticate to the authorization server."
+    }
+  ]
+}

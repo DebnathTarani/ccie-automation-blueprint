@@ -1,0 +1,14 @@
+{
+  "name": "ccie-automation-blueprint",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive CCIE Automation v1.2 exam-prep course (static SPA + quiz engine) hosted on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "preview": "wrangler dev --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

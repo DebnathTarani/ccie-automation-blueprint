@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Interactive CCIE Automation Practical v1.2 exam-prep course — scenario-driven practice (single/multi/drag/matrix), study + timed exam modes, hosted on Cloudflare Workers." />
+  <meta name="color-scheme" content="light dark" />
+  <title>CCIE Automation v1.2 — Interactive Course</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%90%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#/" data-link>
+        <span class="brand-mark" aria-hidden="true">⬢</span>
+        <span class="brand-text">CCIE&nbsp;Automation&nbsp;<span class="brand-ver">v1.2</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#/" data-link data-nav="home">Home</a>
+        <a href="#/domain/1" data-link data-nav="domains">Domains</a>
+        <a href="#/exam" data-link data-nav="exam">Exam</a>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="view" class="wrap" tabindex="-1">
+    <!-- Views are rendered here by js/app.js -->
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p class="footer-note">
+        Source material lives in <code>content/</code> (Markdown). Exam metadata in
+        <code>content/references/exam-overview.md</code>. Official syllabus PDF included.
+      </p>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="#/" data-link>Home</a>
+        <a href="#/exam" data-link>Full Mock Exam</a>
+        <a href="https://learningnetwork.cisco.com/s/ccie-automation-v1-2-exam-topics" target="_blank" rel="noopener">Cisco exam topics ↗</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
