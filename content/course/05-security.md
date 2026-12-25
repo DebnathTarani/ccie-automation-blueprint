@@ -605,7 +605,7 @@ sudo apt-get install -y nginx
 
 2. **TLS setup note**
 
-```bash
+```nginx
 # /etc/nginx/sites-enabled/tls.conf
 server {
     listen 443 ssl;

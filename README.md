@@ -127,17 +127,20 @@ item types, scenario model, scoring). The official syllabus PDF is in `content/r
 
 | Domain | Weight | Course | Depth | Questions | Status |
 |---|---|---|---|---|---|
-| 1.0 Software Design, Development & Deployment | 20% | ✅ | ✅ 6 topics · 33 sections · ~8.1k words | ✅ 20 | built |
-| 2.0 Infrastructure as Code | 30% | ✅ | ✅ 9 topics · 53 sections · ~11.6k words | ✅ 24 | built (biggest domain) |
-| 3.0 Network Programmability & Automation | 25% | ✅ | ✅ 5 topics · 25 sections · ~6.7k words | ✅ 20 | built |
-| 4.0 Containers | 10% | ✅ | ✅ 3 topics · 17 sections · ~7.0k words | ✅ 12 | built |
-| 5.0 Security | 15% | ✅ | ✅ 5 topics · 26 sections · ~7.3k words | ✅ 16 | built |
+| 1.0 Software Design, Development & Deployment | 20% | ✅ | ✅ 6 topics · 33 sections · 21 subtopics · 22 install tools · ~8.8k words | ✅ 20 | built |
+| 2.0 Infrastructure as Code | 30% | ✅ | ✅ 9 topics · 53 sections · 32 subtopics · 21 install tools · ~14.6k words | ✅ 24 | built (biggest domain) |
+| 3.0 Network Programmability & Automation | 25% | ✅ | ✅ 5 topics · 25 sections · 23 subtopics · 13 install tools · ~8.4k words | ✅ 20 | built |
+| 4.0 Containers | 10% | ✅ | ✅ 3 topics · 17 sections · 12 subtopics · 4 install tools · ~6.8k words | ✅ 12 | built |
+| 5.0 Security | 15% | ✅ | ✅ 5 topics · 26 sections · 25 subtopics · 9 install tools · ~8.6k words | ✅ 16 | built |
 
-The full syllabus is built — all 5 domains (28 topics, **154 deep sections, 220 concepts, 491 rich
-blocks**, 92 questions) are present in `course.json`/`questions.json`, and the full mock exam
+The full syllabus is built — all 5 domains (28 topics, **154 deep sections, 220 concepts, 113
+subtopic breakdowns (51 lettered), 69 installation entries / 186 steps, 892 rich blocks, ~47.2k
+prose words**, 92 questions) are present in `course.json`/`questions.json`, and the full mock exam
 (`exam.json` `domainOrder` `["1","2","3","4","5"]`) expands automatically to include every domain.
 Every lettered syllabus subtopic (1.1.a–c, 2.3–2.9 lettered lists, 3.2.a–g, 3.3.a–c, 3.5.a–e,
-4.1.a–f, 4.2.a–b, 5.1.a–f) is covered explicitly, with real code (not pseudocode) throughout.
+4.1.a–f, 4.2.a–b, 5.1.a–f) is covered explicitly with official id + title verbatim (audited
+against `content/references/CCIE_Automation_v1.2_Exam_Topics.pdf`), with real code (not
+pseudocode) throughout.
 
 ## Exam reference
 

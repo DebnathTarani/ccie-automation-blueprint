@@ -554,6 +554,7 @@
             },
             {
               "title": "TLS setup note",
+              "lang": "nginx",
               "code": "# /etc/nginx/sites-enabled/tls.conf\nserver {\n    listen 443 ssl;\n    server_name netops.acme.example;\n    ssl_certificate     /etc/nginx/tls/netops.crt;\n    ssl_certificate_key /etc/nginx/tls/netops.key;\n    ssl_protocols       TLSv1.2 TLSv1.3;\n}",
               "note": "pair the CA-signed certificate with the 0600 private key; the HTTP vhost must only 301-redirect (no insecure fallback)"
             },

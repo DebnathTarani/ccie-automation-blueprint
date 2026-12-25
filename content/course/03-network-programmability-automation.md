@@ -1424,7 +1424,7 @@ python3 -m pip install pygnmi
 
 2. **Enable the device side (IOS XE)**
 
-```bash
+```cli
 configure terminal
 netconf ssh
 netconf-yang
@@ -1948,7 +1948,7 @@ R1(config-mdt-subs)#update-policy periodic 1000   # cadence: 10 s
 R1(config-mdt-subs)#receiver ip address 10.48.39.98 57000 protocol grpc-tcp
 ```
 
-#### 3.5.b — On-change or event driven
+#### 3.5.b — On-change or event drive
 
 Instead of periodic sampling, an on-change (event-driven) policy streams updates only when the subscribed data changes — update-policy on-change on Cisco IOS XE. This cuts wasted traffic for sparse metrics such as interface state flaps, neighbor changes, or error-counter increments, while periodic mode suits continuous gauges like CPU utilization. The trade-off: on-change can deliver bursts when data changes rapidly, so pair it with a narrowed XPath filter rather than streaming a whole table. The exam tests mode selection by metric character — sparse/event-driven vs continuous periodic.
 *Event-driven policy — stream only when the data changes (3.5.b)* (text)

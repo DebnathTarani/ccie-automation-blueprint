@@ -2854,9 +2854,15 @@
             },
             {
               "kind": "code",
+              "lang": "ini",
+              "caption": "ansible.cfg — required collections for the connection plugins",
+              "code": "# ansible.cfg\n[defaults]\ncollections = ansible.netcommon, cisco.nxos"
+            },
+            {
+              "kind": "code",
               "lang": "yaml",
               "caption": "Connection plugins in play — network_cli, httpapi, netconf",
-              "code": "# ansible.cfg\n[defaults]\ncollections = ansible.netcommon, cisco.nxos\n\n- name: CLI over SSH (network_cli)\n  ansible.builtin.nxos_config:\n    lines: [\"no shutdown\"]\n  connection: network_cli\n  ansible_network_os: nxos\n\n- name: JSON API over HTTP (httpapi)\n  ansible.builtin.nxos_l2_interface:   # httpapi-based module\n    name: Ethernet1/1\n    mode: trunk\n  connection: httpapi\n  ansible_network_os: nxos\n\n- name: XML RPC over SSH/TLS (netconf)\n  ansible.builtin.nxos_config:\n    lines: [\"ntp server 10.20.0.1\"]\n  connection: netconf"
+              "code": "- name: CLI over SSH (network_cli)\n  ansible.builtin.nxos_config:\n    lines: [\"no shutdown\"]\n  connection: network_cli\n  ansible_network_os: nxos\n\n- name: JSON API over HTTP (httpapi)\n  ansible.builtin.nxos_l2_interface:   # httpapi-based module\n    name: Ethernet1/1\n    mode: trunk\n  connection: httpapi\n  ansible_network_os: nxos\n\n- name: XML RPC over SSH/TLS (netconf)\n  ansible.builtin.nxos_config:\n    lines: [\"ntp server 10.20.0.1\"]\n  connection: netconf"
             },
             {
               "kind": "details",
@@ -3412,7 +3418,7 @@
         },
         {
           "term": "defaults file",
-          "detail": "defaults.nac.yaml (or defaults.yaml for SD-WAN) overrides default values applied to every model — commonly naming patterns like leaf_switch_profile_name: \"leaf-\\g<id>\". Missing or wrong defaults break template rendering and generated names."
+          "detail": "defaults.nac.yaml (or defaults.yaml for SD-WAN) overrides default values applied to every model — commonly naming patterns like leaf_switch_profile_name: \"leaf-\\\\g<id>\". Missing or wrong defaults break template rendering and generated names."
         },
         {
           "term": "nac-validate",
@@ -3476,7 +3482,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "data/defaults.nac.yaml — default naming patterns applied to every model",
-              "code": "defaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\g<id>\"\n      leaf_interface_profile_name: \"leaf-\\g<id>\"\n      pod_profile_name: \"pod-\\g<id>\""
+              "code": "defaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\\\g<id>\"\n      leaf_interface_profile_name: \"leaf-\\\\g<id>\"\n      pod_profile_name: \"pod-\\\\g<id>\""
             },
             {
               "kind": "list",
@@ -3605,7 +3611,7 @@
         "title": "Scaffold a NaC ACI project and run the validation gate",
         "task": "Create a NaC ACI project: a tenant data model (verified apic: shape), a defaults file, variables.tf, and main.tf wiring the CiscoDevNet/aci provider to netascode's module. Install nac-validate, run it against data/, then initialize Terraform.",
         "lang": "bash",
-        "solution": "mkdir -p nac-aci/data && cd nac-aci\ncat > data/tenant_prod.nac.yaml <<'EOF'\napic:\n  tenants:\n    - name: prod\n      vrfs:\n        - name: prod.prod-vrf\n      bridge_domains:\n        - name: 10.1.100.0_24\n          vrf: prod.prod-vrf\n          subnets:\n            - ip: 10.1.100.1/24\nEOF\nprintf 'variable \"aci_username\" { type = string }\\nvariable \"aci_password\" { type = string, sensitive = true }\\nvariable \"aci_url\" { type = string }\\n' > variables.tf\ncat > data/defaults.nac.yaml <<'EOF'\ndefaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\g<id>\"\nEOF\ncat > main.tf <<'EOF'\nterraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n  yaml_directories = [\"data\"]\n  manage_tenants = true\n}\nEOF\npip install nac-validate && nac-validate ./data/ --non-strict\nterraform init",
+        "solution": "mkdir -p nac-aci/data && cd nac-aci\ncat > data/tenant_prod.nac.yaml <<'EOF'\napic:\n  tenants:\n    - name: prod\n      vrfs:\n        - name: prod.prod-vrf\n      bridge_domains:\n        - name: 10.1.100.0_24\n          vrf: prod.prod-vrf\n          subnets:\n            - ip: 10.1.100.1/24\nEOF\nprintf 'variable \"aci_username\" { type = string }\\nvariable \"aci_password\" { type = string, sensitive = true }\\nvariable \"aci_url\" { type = string }\\n' > variables.tf\ncat > data/defaults.nac.yaml <<'EOF'\ndefaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\\\g<id>\"\nEOF\ncat > main.tf <<'EOF'\nterraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n  yaml_directories = [\"data\"]\n  manage_tenants = true\n}\nEOF\npip install nac-validate && nac-validate ./data/ --non-strict\nterraform init",
         "verification": "nac-validate exits cleanly (no error output) — the data model passes the schema gate. terraform init downloads the netascode/nac-aci module and CiscoDevNet/aci provider and writes the lock file. With a reachable APIC (e.g., a DevNet sandbox reservation), terraform plan then enumerates the tenant's bridge domain and EPG resources to be created — the full define → validate → map → deploy pipeline."
       },
       "summary": "NaC turns network intent into structured YAML data models that nac-validate checks before Terraform modules map them to ACI (APIC) or Catalyst SD-WAN (vManage) API objects — define data, validate, map, deploy, in that order. v1.2 replaced NSO with NaC (ACI 1.2.0 / SD-WAN 1.4.0), and the data/ directory is the source of truth that main.tf wires into Terraform.",
@@ -3626,7 +3632,7 @@
               "kind": "code",
               "lang": "hcl",
               "caption": "Module instantiation — defaults vs override files",
-              "code": "# main.tf — instantiate the netascode ACI model\nmodule \"aci_fabric\" {\n  source  = \"netascode/aci/kubernetes\"\n  version = \"1.0.1\"\n\n  tenants     = var.tenants      # default: module-declared shape\n  switches    = var.switches\n}\n\n# variables.tf — declared defaults inside the module\nvariable \"tenant_count\" {\n  type    = number\n  default = 3\n}\n\n# terraform.tfvars — caller-side override file (environment-specific)\ntenant_count = 5"
+              "code": "# main.tf — instantiate the netascode ACI model\nmodule \"aci_fabric\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n\n  tenants     = var.tenants      # default: module-declared shape\n  switches    = var.switches\n}\n\n# variables.tf — declared defaults inside the module\nvariable \"tenant_count\" {\n  type    = number\n  default = 3\n}\n\n# terraform.tfvars — caller-side override file (environment-specific)\ntenant_count = 5"
             }
           ]
         },
@@ -3712,7 +3718,8 @@
           "steps": [
             {
               "title": "Reference the modules from a registry or source",
-              "code": "module \"aci_fabric\" {\n  source = \"netascode/aci/kubernetes\"\n}",
+              "lang": "hcl",
+              "code": "module \"aci_fabric\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n}",
               "note": "Org projects: nac-validate, nac-cli, nac-test, nac-artifacts, nac-yaml on PyPI/netascode.cisco.com."
             },
             {

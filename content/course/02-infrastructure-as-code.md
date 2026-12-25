@@ -2866,13 +2866,16 @@ Composition is the point: a loop over groups with {{ item }} inside a template r
 
 Connection plugins decide how a task reaches the device: network_cli drives platform CLIs over SSH (the classic network module transport), httpapi drives REST APIs over HTTP(S) with platform-specific providers (the modern JSON path), netconf drives NETCONF XML RPC over SSH/TLS (the datastore path), and local runs the task on the control node itself. The ansible.netcommon collection provides httpapi and netconf; platform collections like cisco.nxos provide modules that pair with those plugins. The exam tests plugin-to-protocol mapping: network_cli = CLI over SSH, httpapi = HTTP API, netconf = XML RPC.
 Selection rules: network_cli needs the platform's CLI and an ansible_network_os-family fact; httpapi needs an httpapi connection definition (host, username, password) and modules that speak the platform's JSON API; netconf needs port 830 credentials and yang-aware modules. Mixing them is the distractor pattern — a question showing an httpapi task asking which connection plugin carries it is answered by httpapi, not network_cli.
-*Connection plugins in play — network_cli, httpapi, netconf* (yaml)
+*ansible.cfg — required collections for the connection plugins* (ini)
 
-```yaml
+```ini
 # ansible.cfg
 [defaults]
 collections = ansible.netcommon, cisco.nxos
+```
+*Connection plugins in play — network_cli, httpapi, netconf* (yaml)
 
+```yaml
 - name: CLI over SSH (network_cli)
   ansible.builtin.nxos_config:
     lines: ["no shutdown"]
@@ -3495,7 +3498,7 @@ Cisco Network as Code (NaC, the NetAsCode project) describes network intent as s
 - **What NaC is** — NaC is the Cisco NetAsCode approach: declarative infrastructure-as-code for network platforms using structured YAML data models, Jinja2 templates, and Terraform modules published under github.com/netascode. It replaces earlier service-function approaches (NSO was removed from the v1.2 exam in favor of NaC). *(tool: NetAsCode / NaC)*
 - **Project layout** — A NaC project has main.tf (provider + module wiring), optional variables.tf, and a data/ directory of *.nac.yaml files — one per concern (apic, defaults, node policies, tenants). The data model is the source of truth; main.tf controls Terraform wiring, not configuration.
 - **Data model files** — Files are organized by platform section — apic: for ACI, sdwan: for SD-WAN — containing resource lists (tenants, vrfs, bridge_domains, endpoint_groups, contracts for ACI; feature templates, policies, sites for SD-WAN). Values may reference variables resolved from the defaults file.
-- **defaults file** — defaults.nac.yaml (or defaults.yaml for SD-WAN) overrides default values applied to every model — commonly naming patterns like leaf_switch_profile_name: "leaf-\g<id>". Missing or wrong defaults break template rendering and generated names.
+- **defaults file** — defaults.nac.yaml (or defaults.yaml for SD-WAN) overrides default values applied to every model — commonly naming patterns like leaf_switch_profile_name: "leaf-\\g<id>". Missing or wrong defaults break template rendering and generated names.
 - **nac-validate** — The validation gate: pip install nac-validate, then nac-validate ./data/ [--non-strict] checks the data model against the platform schemas before anything is deployed. Passing validation produces no errors; failures must be fixed before proceeding. *(tool: nac-validate)*
 - **Terraform integration** — main.tf pins a provider (CiscoDevNet/aci for ACI; ciscodevnet/sdwan for SD-WAN) and a module (netascode/nac-aci/aci; netascode's SD-WAN module) with yaml_directories pointing at data/. terraform init downloads modules/providers; plan/apply deploy to the platform's API. *(tool: Terraform / OpenTofu)*
 - **Platform coverage** — Exam scope: NaC for ACI (1.2.0) and Catalyst SD-WAN (1.4.0); the wider NetAsCode project also covers VXLAN, NX-OS, IOS-XE, Catalyst Center, Meraki, and more. Deployment targets: APIC for ACI, SD-WAN Manager (vManage) for SD-WAN.
@@ -3530,9 +3533,10 @@ nac-validate --format json --fail-on MEDIUM ./infra/
 
 1. **Reference the modules from a registry or source**
 
-```bash
+```hcl
 module "aci_fabric" {
-  source = "netascode/aci/kubernetes"
+  source  = "netascode/nac-aci/aci"
+  version = "2.1.0"
 }
 ```
 
@@ -3601,9 +3605,9 @@ apic:
 defaults:
   apic:
     fabric_policies:
-      leaf_switch_profile_name: "leaf-\g<id>"
-      leaf_interface_profile_name: "leaf-\g<id>"
-      pod_profile_name: "pod-\g<id>"
+      leaf_switch_profile_name: "leaf-\\g<id>"
+      leaf_interface_profile_name: "leaf-\\g<id>"
+      pod_profile_name: "pod-\\g<id>"
 ```
 - ACI resources reference each other by name (bridge_domain, vrf, contract names).
 - Static ports bind EPG membership to fabric nodes (node_id + port + vlan).
@@ -3710,8 +3714,8 @@ The netascode modules (nac-aci, nac-nxos, ...) instantiate models this way: a mo
 ```hcl
 # main.tf — instantiate the netascode ACI model
 module "aci_fabric" {
-  source  = "netascode/aci/kubernetes"
-  version = "1.0.1"
+  source  = "netascode/nac-aci/aci"
+  version = "2.1.0"
 
   tenants     = var.tenants      # default: module-declared shape
   switches    = var.switches
@@ -3786,7 +3790,7 @@ cat > data/defaults.nac.yaml <<'EOF'
 defaults:
   apic:
     fabric_policies:
-      leaf_switch_profile_name: "leaf-\g<id>"
+      leaf_switch_profile_name: "leaf-\\g<id>"
 EOF
 cat > main.tf <<'EOF'
 terraform {

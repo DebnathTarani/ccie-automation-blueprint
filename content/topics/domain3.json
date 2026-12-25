@@ -1512,6 +1512,7 @@
               },
               {
                 "title": "Enable the device side (IOS XE)",
+                "lang": "cli",
                 "code": "configure terminal\nnetconf ssh\nnetconf-yang",
                 "note": "gRPC/gNMI sessions ride NETCONF infrastructure: without these the yang-management processes are down and no session comes up."
               },
@@ -1753,7 +1754,7 @@
           },
           {
             "id": "3.5.b",
-            "title": "On-change or event driven",
+            "title": "On-change or event drive",
             "blocks": [
               {
                 "kind": "para",
@@ -3407,6 +3408,7 @@
             },
             {
               "title": "Enable the device side (IOS XE)",
+              "lang": "cli",
               "code": "configure terminal\nnetconf ssh\nnetconf-yang",
               "note": "gRPC/gNMI sessions ride NETCONF infrastructure: without these the yang-management processes are down and no session comes up."
             },
@@ -3648,7 +3650,7 @@
         },
         {
           "id": "3.5.b",
-          "title": "On-change or event driven",
+          "title": "On-change or event drive",
           "blocks": [
             {
               "kind": "para",
