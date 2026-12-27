@@ -12,7 +12,7 @@
       "id": "1.1",
       "num": "1.1",
       "title": "Compare, Evaluate & Recommend a network automation solution",
-      "what": "The selection skill of Domain 1: the exam hands you business and technical requirements — a CTO email, chat transcript, compliance memo — and asks you to compare, evaluate, and recommend the right automation solution(s). You must know what the Cisco solutions (Crosswork, Network as Code, RADKit, pyATS — 1.1.a), the IaC tools (Ansible Automation Platform, HashiCorp Terraform, OpenTofu — 1.1.b), and the Python frameworks (Nornir, Netmiko, Scrapli — 1.1.c) are each good at, and justify picks against business constraints (budget, air-gap, vendor mix, fleet size).",
+      "what": "Mental model: every requirement verb points at one layer of the stack — platform/controller, orchestration, abstraction, or connection. Choose the layer first, then let business constraints (licensing, air-gap, fleet size, team skills) break ties between the tools inside that layer.\n\nThe selection skill of Domain 1: the exam hands you business and technical requirements — a CTO email, chat transcript, compliance memo — and asks you to compare, evaluate, and recommend the right automation solution(s). You must know what the Cisco solutions (Crosswork, Network as Code, RADKit, pyATS — 1.1.a), the IaC tools (Ansible Automation Platform, HashiCorp Terraform, OpenTofu — 1.1.b), and the Python frameworks (Nornir, Netmiko, Scrapli — 1.1.c) are each good at, and justify picks against business constraints (budget, air-gap, vendor mix, fleet size).",
       "why": "Module 1 spans all four item types here — single-choice, multiple-answer, drag-and-drop ordering, matrix tables (D1-Q1..Q5). Options look plausible (NSO is the v1.1 distractor, replaced by NaC in v1.2) — answer from requirements, not recall.",
       "concepts": [
         {
@@ -27,7 +27,7 @@
         },
         {
           "term": "Cisco Network as Code (NaC)",
-          "detail": "An architecture (netascode.cisco.com) applying IaC principles to network management: structured templates, data-model instances, and validation instead of hand-edited CLI. NaC ACI (exam version 1.2.0) and NaC Catalyst SD-WAN (1.4.0) are the v1.2 approach — Cisco NSO was replaced by NaC in v1.2.",
+          "detail": "An architecture (netascode.cisco.com) applying IaC principles to network management: structured templates, data-model instances, and validation instead of hand-edited CLI. NaC ACI (exam version 1.2.0) and NaC Catalyst SD-WAN (1.4.0) are the v1.2 approach — the v1.2 EXAM swapped Cisco NSO out for NaC as the tested IaC toolset for these platforms (NSO itself remains a Crosswork product; the swap is exam-scope, not a product sunset).",
           "tool": "NaC"
         },
         {
@@ -57,8 +57,12 @@
         },
         {
           "term": "Python frameworks: Nornir, Netmiko, Scrapli (+NAPALM)",
-          "detail": "Nornir orchestrates — inventory filtering plus concurrent tasks, delegating connections to plugins. Netmiko is the simplest synchronous connection library with the widest vendor support. Scrapli (v2+) adds sync+async, transports (system OpenSSH, ssh2, telnet), and NETCONF. NAPALM is the abstraction layer for diff/commit/rollback.",
+          "detail": "Nornir orchestrates — inventory filtering plus concurrent tasks, delegating connections to plugins. Netmiko is the simplest synchronous connection library with the widest vendor support. Scrapli (v2+) adds sync+async, transports (ssh2, telnet, and system OpenSSH (named bin in current Scrapli, system in legacy naming)), and NETCONF. NAPALM is the abstraction layer for diff/commit/rollback.",
           "tool": "Nornir/Netmiko/Scrapli"
+        },
+        {
+          "term": "asyncio, YAML and HCL in 60 seconds",
+          "detail": "asyncio: async def + await + Semaphore/gather interleave many device waits in one process. YAML: indentation is structure; {{ item }} is Jinja templating in Ansible loops. HCL: Terraform blocks (resource/type/name) with references like aws_vpc.lab.id building a dependency graph."
         }
       ],
       "install": [
@@ -82,7 +86,7 @@
           "steps": [
             {
               "title": "Install Nornir + a connection plugin (pip)",
-              "code": "python3 -m pip install nornir nornir_utils nornir_netmiko",
+              "code": "python3 -m pip install nornir nornir-netbox nornir_utils nornir_netmiko",
               "note": "Nornir delegates connections to plugins: swap nornir_netmiko for nornir-scrapli or nornir-napalm as the job requires. Inventory plugins (nornir_netbox, nornir-nautobot) read NetBox/Nautobot."
             },
             {
@@ -112,8 +116,8 @@
           "steps": [
             {
               "title": "Install Scrapli (pip)",
-              "code": "python3 -m pip install scrapli",
-              "note": "v2 core is libscrapli; sync + async APIs. `pip install scrapli-community` adds extra platform drivers; scrapli-netconf adds NETCONF."
+              "code": "python3 -m pip install \"scrapli==2025.1.30\"  # pinned: core-driver API below (2026.x changed it)",
+              "note": "v2 core is libscrapli; sync + async APIs. `pip install scrapli-community` adds extra platform drivers; scrapli-netconf adds NETCONF. Course snippets target the pinned 2025.1.30 core-driver API; verify the version in the exam environment."
             },
             {
               "title": "Verify",
@@ -197,13 +201,13 @@
               "kind": "code",
               "lang": "bash",
               "caption": "NaC validation gate for the campus ACI repo",
-              "code": "# Validate NaC ACI data-model changes before deploy (syntactic + semantic rules)\nnac-validate --paths ./nac/aci --schema strict || exit 1   # non-zero exit fails the pipeline"
+              "code": "# Validate NaC ACI data-model changes before deploy (syntactic + semantic rules).\n# nac-validate takes POSITIONAL paths (files or directories, searched recursively);\n# -s takes a schema FILE (strict is the default; --non-strict relaxes it).\npip install nac-validate   # also installed in Domain 2.9\nnac-validate ./nac/aci/data || exit 1   # non-zero exit fails the pipeline"
             },
             {
               "kind": "code",
               "lang": "yaml",
               "caption": "pyATS testbed file — what 'test automation' concretely looks like",
-              "code": "# testbed.yml — connects the campus fleet for AEtest jobs (Domain 3.3.a drills this)\ntestbed:\n  name: acme-campus\ndevices:\n  sw-core-01:\n    os: iosxe\n    alias: core1\n    credentials:\n      default:\n        username: labadmin\n        password: labpass\n    custom:\n      cli:\n        protocol: ssh\n        host: 10.0.1.1"
+              "code": "# testbed.yml — connects the campus fleet for AEtest jobs (Domain 3.3 drills this)\ntestbed:\n  name: acme-campus\n  credentials:               # %ENV{...} markup substitutes env vars at load time\n    default:\n      username: \"%ENV{LAB_USER}\"\n      password: \"%ENV{LAB_PASS}\"\ndevices:\n  sw-core-01:\n    os: iosxe\n    type: switch\n    alias: core1\n    connections:\n      cli:\n        protocol: ssh\n        ip: 10.0.1.1   # REQUIRED: UniCon needs an address to connect to\n        port: 22"
             },
             {
               "kind": "para",
@@ -222,13 +226,13 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "Ansible: agentless baseline driven by group vars",
-              "code": "# campus-baseline.yml — no agents on the IOS-XE fleet, driven by source-of-truth vars\n- name: Apply campus baseline to IOS-XE fleet\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Configure NTP + logging from group_vars\n      cisco.ios.ios_config:\n        lines:\n          - \"ntp server {{ item }}\"\n          - \"logging {{ item }}\"\n        parents: []\n      loop: \"{{ baseline_servers }}\""
+              "code": "# campus-baseline.yml — no agents on the IOS-XE fleet, driven by source-of-truth vars\n- name: Apply campus baseline to IOS-XE fleet\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Configure NTP servers from group_vars\n      cisco.ios.ios_config:\n        lines:\n          - \"ntp server {{ item }}\"\n      loop: \"{{ ntp_servers }}\"\n\n    - name: Configure logging hosts from group_vars\n      cisco.ios.ios_config:\n        lines:\n          - \"logging {{ item }}\"\n      loop: \"{{ logging_servers }}\""
             },
             {
               "kind": "code",
               "lang": "hcl",
               "caption": "Terraform/OpenTofu: declarative resources with pinned providers",
-              "code": "# main.tf — identical syntax in HashiCorp Terraform and OpenTofu\nterraform {\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = \"~> 5.0\"   # pinned: defends against schema drift (topic 1.4)\n    }\n  }\n}\n\nresource \"aws_vpc\" \"automation_lab\" {\n  cidr_block = \"10.20.0.0/16\"\n  tags      = { Project = \"acme-automation\" }\n}"
+              "code": "# main.tf — mostly portable .tf syntax in both (diverged since the 1.5 fork: .tofu override files, state encryption, provider for_each)\nterraform {\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = \"~> 5.0\"   # pinned: defends against schema drift (topic 1.4)\n    }\n  }\n}\n\nresource \"aws_vpc\" \"automation_lab\" {\n  cidr_block = \"10.20.0.0/16\"\n  tags      = { Project = \"acme-automation\" }\n}\n\noutput \"lab_subnet\" {\n  value = aws_vpc.automation_lab.id\n}"
             }
           ]
         },
@@ -243,7 +247,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "Nornir config: runner concurrency + NetBox-backed inventory",
-              "code": "# config.yaml — threaded runner sized to device VTY capacity\nrunner:\n  plugin: threaded\n  options:\n    num_workers: 50\ninventory:\n  plugin: NornirNetBoxPlugin\n  options:\n    host_filters:\n      platform: cisco_iosxe\n      role: switch"
+              "code": "# config.yaml — threaded runner (GLOBAL pool size) + NetBox-backed inventory.\n# Per-device VTY use is 1 session per target from this job; the pool caps how\n# many devices are contacted at once (see 1.5 for VTY/AAA limits).\nrunner:\n  plugin: threaded\n  options:\n    num_workers: 50\ninventory:\n  plugin: NetBoxInventory2   # nornir_netbox plugin name (pip: nornir-netbox)\n  options:\n    nb_url: \"%ENV{NETBOX_URL}\"\n    nb_token: \"%ENV{NETBOX_TOKEN}\"\n    filter_parameters:\n      platform: cisco_iosxe\n      role: switch"
             },
             {
               "kind": "code",
@@ -255,7 +259,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Scrapli async fan-out, capped for safety",
-              "code": "# scrapli_async.py — cheap concurrency for a scheduled 800-device collection\nimport asyncio\nimport os\n\nfrom scrapli import AsyncScrapli\nfrom scrapli.driver.network import AsyncNetworkDriver\n\nsem = asyncio.Semaphore(50)   # cap in-flight VTY sessions (topic 1.5)\n\nasync def collect(host: str) -> str:\n    async with sem:\n        async with AsyncScrapli(driver=AsyncNetworkDriver, host=host,\n                                auth_username=\"collector\",\n                                auth_password=os.environ[\"DEV_PASS\"],\n                                auth_strict_key=False) as conn:\n            await conn.open_channel()\n            return (await conn.send_command(\"show version\")).result\n\nasync def main():\n    hosts = [f\"10.0.{i}.1\" for i in range(1, 801)]\n    await asyncio.gather(*(collect(h) for h in hosts))\n\nasyncio.run(main())"
+              "code": "# scrapli_async.py — cheap concurrency for a scheduled 800-device collection\n# Pinned API: scrapli==2025.1.30 core drivers (2026.x changed the API — check\n# `pip show scrapli` in the exam environment before copying snippets).\nimport asyncio\nimport os\n\nfrom scrapli.driver.core import AsyncIOSXEDriver\n\nsem = asyncio.Semaphore(50)   # GLOBAL in-flight cap; 1 session per host (1.5)\n\nasync def collect(host: str) -> tuple[str, str]:\n    async with sem:\n        async with AsyncIOSXEDriver(\n            host=host, transport=\"asyncssh\",\n            auth_username=os.environ[\"LAB_USER\"],\n            auth_password=os.environ[\"LAB_PASS\"],\n            auth_strict_key=False,  # lab shortcut: skips SSH host-key checks (MITM risk in prod)\n        ) as conn:\n            return host, (await conn.send_command(\"show version\")).result\n\nasync def main() -> None:\n    hosts = [f\"10.0.{i // 256}.{i % 256}\" for i in range(1, 801)]\n    results = await asyncio.gather(*(collect(h) for h in hosts), return_exceptions=True)\n    ok = [r for r in results if isinstance(r, tuple)]\n    print(f\"{len(ok)}/{len(hosts)} hosts collected\")\n\nasyncio.run(main())"
             }
           ]
         },
@@ -340,7 +344,7 @@
                 "Match requirement verbs to business constraints (budget, air-gap, vendor mix, fleet size) to pick the family.",
                 "Scope the job: fleet size and cadence — ad hoc under ~50 devices vs scheduled over ~500.",
                 "Decide concurrency and transport: sync vs async; system OpenSSH (ProxyJump/ssh config) vs ssh2 vs telnet.",
-                "Check whether diff/commit/rollback is needed — SSH libraries lack commit semantics, so reach for NAPALM or Ansible.",
+                "Check whether diff/commit/rollback is needed — for IOS-XE CLI immediate mode, SSH libraries provide no candidate commit semantics (platform-dependent: Netmiko Junos/IOS-XR drivers and Scrapli NETCONF do expose commit), so reach for NAPALM or Ansible.",
                 "Choose the library: Nornir to orchestrate, Netmiko for small/ad-hoc work, Scrapli async for large fan-out (semaphore-capped)."
               ]
             },
@@ -410,6 +414,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Match requirement verbs to the architectural layer first (Crosswork for SP intent services, NaC for ACI/SD-WAN IaC, RADKit for audited air-gapped access, pyATS for verification, NAPALM/Ansible when diff/commit/rollback is required).",
+                "v1.2 replaced Cisco NSO with Network as Code for ACI and Catalyst SD-WAN — NSO answers are legacy traps.",
+                "Nornir orchestrates and delegates connections to plugins; Netmiko is sync SSH, Scrapli adds async fan-out — for IOS-XE CLI none of them provides candidate diff/commit/rollback by itself (platform-dependent: JunOS/XR/NETCONF drivers can commit).",
+                "OpenTofu (MPL 2.0) vs HashiCorp Terraform (BSL) is a licensing/governance tie-breaker, not a syntax difference."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -429,7 +447,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "pyATS testbed file — how test automation concretely reaches devices",
-              "code": "# testbed-sp.yml — declares connectivity for AEtest jobs across two platforms\ntestbed:\n  name: acme-sp-campus\n  devices:\n    cr-sp-01:\n      os: iosxr\n      alias: sp-edge\n      credentials:\n        default:\n          username: labadmin\n          password: labpass\n      custom:\n        cli:\n          protocol: ssh\n          host: 10.0.254.1\n    sw-core-01:\n      os: iosxe\n      alias: core1\n      credentials:\n        default:\n          username: labadmin\n          password: labpass\n      custom:\n        cli:\n          protocol: ssh\n          host: 10.0.1.1"
+              "code": "# testbed-sp.yml — declares connectivity for AEtest jobs across two platforms\ntestbed:\n  name: acme-sp\n  credentials:               # %ENV{...} markup substitutes env vars at load time\n    default:\n      username: \"%ENV{LAB_USER}\"\n      password: \"%ENV{LAB_PASS}\"\ndevices:\n  pe-1:\n    os: iosxe\n    type: router\n    connections:\n      cli:\n        protocol: ssh\n        ip: 10.0.1.1   # REQUIRED: UniCon needs an address to connect to\n        port: 22\n  pe-2:\n    os: nxos\n    type: router\n    connections:\n      cli:\n        protocol: ssh\n        ip: 10.0.2.2\n        port: 22"
             },
             {
               "kind": "details",
@@ -478,11 +496,11 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "The trio composes rather than competes, because they sit at different layers. Nornir orchestrates: it loads and filters an inventory and runs tasks through a runner (threaded by default), delegating connections to plugins (nornir_netmiko, nornir_scrapli, nornir_napalm). Netmiko is the simplest synchronous connection library — prompt detection, paging disable, enable mode, platform quirks — with the widest vendor support, built on Paramiko. Scrapli (v2+) adds sync and async APIs, three transports (system OpenSSH, ssh2, telnet), and NETCONF alongside CLI."
+              "text": "The trio composes rather than competes, because they sit at different layers. Nornir orchestrates: it loads and filters an inventory and runs tasks through a runner (threaded by default), delegating connections to plugins (nornir_netmiko, nornir_scrapli, nornir_napalm). Netmiko is the simplest synchronous connection library — prompt detection, paging disable, enable mode, platform quirks — with the widest vendor support, built on Paramiko. Scrapli (v2+) adds sync and async APIs, three transports (ssh2, telnet, and system OpenSSH (named bin in current Scrapli, system in legacy naming)), and NETCONF alongside CLI."
             },
             {
               "kind": "para",
-              "text": "Decision rules the exam rewards: ad-hoc work under ~50 devices or unusual vendors → Netmiko; scheduled fan-out over ~500 devices needing cheap concurrency → Scrapli async capped by a semaphore; diff/commit/rollback semantics → NAPALM or Ansible (SSH libraries lack commit semantics). Nornir alone never opens connections — pairing it with a plugin is the complete answer."
+              "text": "Decision rules the exam rewards: ad-hoc work under ~50 devices or unusual vendors → Netmiko; scheduled fan-out over ~500 devices needing cheap concurrency → Scrapli async capped by a semaphore; diff/commit/rollback semantics → NAPALM or Ansible (for IOS-XE CLI immediate mode, SSH libraries provide no candidate commit semantics (platform-dependent: Netmiko Junos/IOS-XR drivers and Scrapli NETCONF do expose commit)). Nornir alone never opens connections — pairing it with a plugin is the complete answer."
             },
             {
               "kind": "code",
@@ -502,7 +520,7 @@
         "title": "Benchmark the connection layer before you recommend it",
         "task": "Acme's platform team is debating Netmiko vs Scrapli async for a nightly collection across ~800 IOS-XE access switches. Build a benchmark that collects 'show version' both ways over a 200-host sample — Netmiko with a thread pool vs Scrapli async capped by a semaphore — print elapsed times; the CI validation gate must pass before the recommendation PR merges.",
         "lang": "python",
-        "solution": "# bench_connection_layer.py — prove which connection layer wins at scale\nimport asyncio, os, time\nfrom concurrent.futures import ThreadPoolExecutor\n\nimport netmiko\nfrom scrapli import AsyncScrapli\nfrom scrapli.driver.network import AsyncNetworkDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]   # nightly lab fleet sample\nMAX_CONCURRENT = 50                               # cap in-flight VTY sessions\nAUTH = {\"username\": os.environ[\"LAB_USER\"], \"password\": os.environ[\"LAB_PASS\"]}\n\ndef sync_collect(host: str) -> str:\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=host, conn_timeout=30, **AUTH)\n    try:\n        return conn.send_command(\"show version\")\n    finally:\n        conn.disconnect()\n\nasync def async_collect(sem, host: str) -> str:\n    async with sem:                               # never exceed MAX_CONCURRENT sessions\n        async with AsyncScrapli(driver=AsyncNetworkDriver, host=host, auth_username=AUTH[\"username\"],\n                                auth_password=AUTH[\"password\"], auth_strict_key=False) as conn:\n            await conn.open_channel()\n            return (await conn.send_command(\"show version\")).result\n\nasync def main() -> None:\n    sem = asyncio.Semaphore(MAX_CONCURRENT)\n    t0 = time.time()\n    results = await asyncio.gather(*(async_collect(sem, h) for h in HOSTS))\n    print(f\"scrapli async: {len(results)} hosts in {time.time() - t0:.1f}s\")\n\nif __name__ == \"__main__\":\n    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT) as pool:\n        t0 = time.time()\n        list(pool.map(sync_collect, HOSTS))\n        print(f\"netmiko sync:  {len(HOSTS)} hosts in {time.time() - t0:.1f}s\")\n    asyncio.run(main())",
+        "solution": "# bench_connection_layer.py — prove which connection layer wins at scale\nimport asyncio, os, time\nfrom concurrent.futures import ThreadPoolExecutor\n\nimport netmiko\n\nfrom scrapli.driver.core import AsyncIOSXEDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]   # nightly lab fleet sample\nMAX_CONCURRENT = 50                               # cap in-flight VTY sessions\nAUTH = {\"username\": os.environ[\"LAB_USER\"], \"password\": os.environ[\"LAB_PASS\"]}\n\ndef sync_collect(host: str) -> str:\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=host, conn_timeout=30, **AUTH)\n    try:\n        return conn.send_command(\"show version\")\n    finally:\n        conn.disconnect()\n\nasync def async_collect(sem, host: str) -> str:\n    async with sem:                               # never exceed MAX_CONCURRENT sessions\n        async with AsyncIOSXEDriver(host=host, transport=\"asyncssh\", auth_username=AUTH[\"username\"],\n                                auth_password=AUTH[\"password\"], auth_strict_key=False) as conn:\n            pass  # AsyncIOSXEDriver connects on __aenter__\n            return (await conn.send_command(\"show version\")).result\n\nasync def main() -> None:\n    sem = asyncio.Semaphore(MAX_CONCURRENT)\n    t0 = time.time()\n    results = await asyncio.gather(*(async_collect(sem, h) for h in HOSTS))\n    print(f\"scrapli async: {len(results)} hosts in {time.time() - t0:.1f}s\")\n\nif __name__ == \"__main__\":\n    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT) as pool:\n        t0 = time.time()\n        list(pool.map(sync_collect, HOSTS))\n        print(f\"netmiko sync:  {len(HOSTS)} hosts in {time.time() - t0:.1f}s\")\n    asyncio.run(main())",
         "verification": "Export LAB_USER/LAB_PASS, run python bench_connection_layer.py — both paths complete; the async run finishes faster and in-flight sessions never exceed 50. Confirm with show users on a target (at most MAX_CONCURRENT sessions), then open the recommendation PR and let the CI gate pass."
       },
       "summary": "Match requirement verbs to the layer that satisfies them, then justify against business constraints. Platforms cover SP orchestration (Crosswork), ACI/SD-WAN IaC (NaC), audited access (RADKit), testing/parsing (pyATS); IaC tools cover config management; Python frameworks cover orchestration (Nornir) and connections (Netmiko, Scrapli)."
@@ -511,7 +529,7 @@
       "id": "1.2",
       "num": "1.2",
       "title": "Modify an existing automation solution (gap analysis, source of truth)",
-      "what": "The exam gives you an existing automation solution plus new business and technical requirements — a compliance memo, a new service, an audit finding — and asks you to reason about how to modify it. The core skills are gap analysis (diff what the solution currently does against what the requirements demand, then enumerate the gaps) and refactoring so changes are driven by a source of truth with a validation gate, rather than by hand-editing production devices.",
+      "what": "Mental model: write down what the new requirements demand, audit what the current solution actually does, and treat the difference as a prioritized gap list. Every gap closes the same way: move intent into an authoritative, versioned source of truth and put a validation gate in front of deployment.\n\nThe exam gives you an existing automation solution plus new business and technical requirements — a compliance memo, a new service, an audit finding — and asks you to reason about how to modify it. The core skills are gap analysis (diff what the solution currently does against what the requirements demand, then enumerate the gaps) and refactoring so changes are driven by a source of truth with a validation gate, rather than by hand-editing production devices.",
       "why": "Items 1.2 are single-choice (the correct approach), multiple-answer (which stores qualify as source of truth), and drag-and-drop matching (requirement → gap) — D1-Q6..Q8. Every scenario here plants a tempting wrong answer ('just document the hand-edits'), and Module 2 tasks often ask you to actually perform the refactor.",
       "concepts": [
         {
@@ -576,6 +594,11 @@
               "title": "Verify",
               "code": "python3 -c \"import nornir, nornir_utils, nornir_netmiko; print('nornir stack OK')\"",
               "note": "config.yaml selects the inventory plugin and runner concurrency."
+            },
+            {
+              "title": "Install NetBox inventory plugin + requests",
+              "lang": "bash",
+              "code": "pip install nornir-netbox requests"
             }
           ]
         },
@@ -606,6 +629,11 @@
               "title": "Verify",
               "code": "ansible --version && ansible-lint --version",
               "note": "Both binaries must respond for the lint/dry-run gates to run in CI."
+            },
+            {
+              "title": "Install the cisco.ios collection (every ios_config snippet needs it)",
+              "lang": "bash",
+              "code": "ansible-galaxy collection install cisco.ios\nansible-galaxy collection list | grep cisco.ios"
             }
           ]
         }
@@ -669,7 +697,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "Before/after: static inventory vs NetBox-driven inventory",
-              "code": "# BEFORE — hand-maintained static list (drifts from reality, not a source of truth)\ninventory:\n  plugin: SimpleInventory\n  options:\n    hosts: [sw-core-01, sw-core-02, sw-leaf-11]\n\n# AFTER — NetBox is the source of truth; filters express intent\ninventory:\n  plugin: NornirNetBoxPlugin\n  options:\n    host_filters:\n      platform: cisco_iosxe\n      role: switch"
+              "code": "# BEFORE — hand-maintained static list (drifts from reality, not a source of truth).\n# SimpleInventory reads FILES (host_file/group_file/defaults_file); there is no\n# inline hosts: option — point it at a real hosts.yaml you version in Git.\ninventory:\n  plugin: SimpleInventory\n  options:\n    host_file: inventory/hosts.yaml\n\n# AFTER — NetBox is the source of truth; filters express intent\ninventory:\n  plugin: NetBoxInventory2   # pip: nornir-netbox\n  options:\n    nb_url: \"%ENV{NETBOX_URL}\"\n    nb_token: \"%ENV{NETBOX_TOKEN}\"\n    filter_parameters:\n      platform: cisco_iosxe\n      role: switch"
             },
             {
               "kind": "para",
@@ -762,6 +790,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Gap analysis is literally required minus current, prioritized by risk; each gap maps to a concrete capability fix.",
+                "For automation-driving purposes, valid sources of truth are versioned and machine-readable (NetBox/Nautobot, Git-held vars, YANG/NaC data instances); running-config, spreadsheets, and chat logs cannot drive automation.",
+                "Close gaps with idempotent resource modules and a pre-deploy validation gate (lint, dry-run diff, nac-validate, plan) — never by documenting manual edits.",
+                "Branch, review, and merge before applying (the 1.3 workflow); applying from an uncommitted main checkout skips every gate."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -813,7 +855,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Read the authoritative device list from NetBox instead of hand-maintained lists",
-              "code": "# netbox_inventory.py — the source of truth drives the automation\nimport os\n\nimport requests\n\nBASE = os.environ.get(\"NETBOX_URL\", \"https://netbox.lab.example\")\nHEADERS = {\"Authorization\": f\"Token {os.environ['NETBOX_TOKEN']}\"}\n\ndef fetch_switches(platform: str = \"cisco_iosxe\") -> list[dict]:\n    url = f\"{BASE}/api/dcim/devices/\"\n    params = {\"platform\": platform, \"role\": \"switch\"}\n    resp = requests.get(url, headers=HEADERS, params=params, timeout=10)\n    resp.raise_for_status()\n    return resp.json()[\"results\"]\n\nfor device in fetch_switches():\n    print(device[\"name\"], device[\"primary_ip4\"] and device[\"primary_ip4\"][\"display\"])"
+              "code": "# netbox_inventory.py — the source of truth drives the automation\nimport os\n\nimport requests\n\nBASE = os.environ.get(\"NETBOX_URL\", \"https://netbox.lab.example\")\nHEADERS = {\"Authorization\": f\"Token {os.environ['NETBOX_TOKEN']}\"}\n\ndef fetch_switches(platform: str = \"cisco_iosxe\") -> list[dict]:\n    # NetBox paginates: follow `next` until exhausted, or the fleet is truncated\n    # to page 1. (2.2 teaches the limit/offset variant of the same pattern.)\n    url = f\"{BASE}/api/dcim/devices/\"\n    params = {\"platform\": platform, \"role\": \"switch\"}\n    devices: list[dict] = []\n    while url:\n        resp = requests.get(url, headers=HEADERS, params=params, timeout=10)\n        resp.raise_for_status()\n        body = resp.json()\n        devices.extend(body[\"results\"])\n        url = body.get(\"next\")  # absolute next-page URL (params already baked in)\n        params = {}\n    return devices\n\nfor device in fetch_switches():\n    print(device[\"name\"], device[\"primary_ip4\"] and device[\"primary_ip4\"][\"display\"])"
             },
             {
               "kind": "callout",
@@ -851,7 +893,7 @@
         "title": "Move the campus baseline change into a versioned source of truth",
         "task": "Acme's compliance team requires that all campus NTP changes be driven consistently from an authoritative, versioned store and validated before deploy. Refactor the ad-hoc command list into an Ansible project whose inventory and desired-state variables live in the Git repo: create the inventory and group vars, write the idempotent playbook, run the lint + dry-run gate, apply, and commit the change on a feature branch.",
         "lang": "bash",
-        "solution": "# 1) Versioned source of truth #1: inventory\nmkdir -p inventory group_vars/campus_switches\ncat > inventory/hosts.yml <<'EOF'\ncampus_switches:\n  hosts:\n    sw-core-01:\n      ansible_host: 10.0.1.1\n    sw-core-02:\n      ansible_host: 10.0.1.2\n    sw-leaf-11:\n      ansible_host: 10.0.2.11\nEOF\n# 2) Versioned source of truth #2: desired-state variables\ncat > group_vars/campus_switches/ntp.yml <<'EOF'\nntp_servers:\n  - 10.0.254.10\n  - 10.0.254.11\nEOF\n# 3) The idempotent change, driven by the vars\ncat > change-ntp.yml <<'EOF'\n- name: Reconcile campus NTP from group vars\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Configure NTP servers from source-of-truth vars\n      cisco.ios.ios_config:\n        lines:\n          - \"ntp server {{ item }}\"\n        parents: []\n      loop: \"{{ ntp_servers }}\"\nEOF\n# 4) Validation gate before anything touches devices\nansible-lint change-ntp.yml\nansible-playbook -i inventory/hosts.yml change-ntp.yml --check --diff\n# 5) Apply, then version the change on a feature branch for review\nansible-playbook -i inventory/hosts.yml change-ntp.yml\ngit switch -c feat/ntp-source-of-truth\ngit add inventory/ group_vars/ change-ntp.yml\ngit commit -m \"feat(baseline): drive campus NTP from versioned group vars\"",
+        "solution": "# 1) Versioned source of truth #1: inventory\nmkdir -p inventory group_vars/campus_switches\ncat > inventory/hosts.yml <<'EOF'\ncampus_switches:\n  hosts:\n    sw-core-01:\n      ansible_host: 10.0.1.1\n    sw-core-02:\n      ansible_host: 10.0.1.2\n    sw-leaf-11:\n      ansible_host: 10.0.2.11\nEOF\n# 2) Versioned source of truth #2: desired-state variables\ncat > group_vars/campus_switches/ntp.yml <<'EOF'\nntp_servers:\n  - 10.0.254.10\n  - 10.0.254.11\nEOF\n# 3) The idempotent change, driven by the vars\ncat > change-ntp.yml <<'EOF'\n- name: Reconcile campus NTP from group vars\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Configure NTP servers from source-of-truth vars\n      cisco.ios.ios_config:\n        lines:\n          - \"ntp server {{ item }}\"\n        parents: []\n      loop: \"{{ ntp_servers }}\"\nEOF\n# 4) Validation gate before anything touches devices\nansible-lint change-ntp.yml\nansible-playbook -i inventory/hosts.yml change-ntp.yml --check --diff\n# 5) Branch FIRST (1.3 workflow), commit for review, merge — THEN apply from main\ngit switch -c feat/ntp-source-of-truth\ngit add inventory/ group_vars/ change-ntp.yml\ngit commit -m \"feat(baseline): drive campus NTP from versioned group vars\"\n# ... PR review + merge to main (1.3 gates) ...\nansible-playbook -i inventory/hosts.yml change-ntp.yml  # post-merge apply",
         "verification": "ansible-lint exits 0; the --check --diff run prints only the intended NTP lines and changes nothing on the devices; a second apply run reports no further changes (idempotent). Verify history: git log --oneline -1 shows the commit on feat/ntp-source-of-truth, and git status confirms inventory/ and group_vars/ are tracked."
       },
       "summary": "Gap analysis diffs required against current and enumerates the missing capabilities (SOT-driven consistency, validation gate, idempotency). The fix is driven by an authoritative, versioned source of truth — NetBox/Nautobot, Git vars, YANG/NaC models — with validation before deploy, never by hand-edits or documentation alone."
@@ -860,7 +902,7 @@
       "id": "1.3",
       "num": "1.3",
       "title": "Use Git in a CI/CD development workflow",
-      "what": "Git is the backbone of automation development: you branch per change, open a pull request that triggers CI (lint → test → validate/dry-run → deploy), and merge only after review gates pass. The exam tests whether you can structure that workflow correctly — branching strategy, pipeline stage order, triggers, and where secrets belong — because every solution in the exam is modified through Git and deployed through the pipeline.",
+      "what": "Mental model: Git is the control plane for automation code. Nothing reaches main — and nothing deploys — until lint, tests, and a dry-run have passed in CI and a reviewer has approved, and credentials never enter Git at any point in that flow.\n\nGit is the backbone of automation development: you branch per change, open a pull request that triggers CI (lint → test → validate/dry-run → deploy), and merge only after review gates pass. The exam tests whether you can structure that workflow correctly — branching strategy, pipeline stage order, triggers, and where secrets belong — because every solution in the exam is modified through Git and deployed through the pipeline.",
       "why": "Items 1.3 are single-choice (secret storage), drag-and-drop ordering (CI stage order), and matrix (where each secret belongs) — D1-Q9..Q11 — and they feed Module 2 tasks that ask you to repair broken pipelines and code (topic 1.4).",
       "concepts": [
         {
@@ -890,6 +932,10 @@
         {
           "term": "Triggers",
           "detail": "'on: push', 'on: pull_request', schedule, or workflow_dispatch decide when CI runs. PR-triggered validation protects main; branch filters keep unrelated pushes from burning runner minutes."
+        },
+        {
+          "term": "GitHub Actions expressions in 60 seconds",
+          "detail": "runs-on picks the runner VM type; needs: gates a job on another job; if: github.ref == 'refs/heads/main' restricts it to main; ${{ secrets.NAME }} injects a CI secret at runtime (never commit the value). Hosted runners are fresh VMs with a preinstalled tools cache (Python etc. included) — project dependencies still must be pinned and installed by the pipeline."
         }
       ],
       "install": [
@@ -908,7 +954,7 @@
             },
             {
               "title": "Verify",
-              "code": "git --version && git config --list --local | head -n 5",
+              "code": "git --version && git config --list --global | head -n 5",
               "note": "Pro Git (git-scm.com/book/en/v2) documents the full workflow."
             }
           ]
@@ -1025,13 +1071,13 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Stage order is not negotiable: lint catches style/best-practice breakage cheaply, test catches logic breakage, dry-run/validate shows intent before anything is touched, and deploy is gated on all three passing. Deploy also runs only on main, so PR validation protects the trunk."
+              "text": "This course prescribes the order lint → test → dry-run → deploy: lint catches style/best-practice breakage cheaply, test catches logic breakage, dry-run/validate shows intent before anything is touched, and deploy is gated on all three passing. Deploy also runs only on main, so PR validation protects the trunk."
             },
             {
               "kind": "code",
               "lang": "yaml",
               "caption": "GitHub Actions pipeline with a gated deploy job",
-              "code": "# .github/workflows/automation-ci.yml\nname: automation-ci\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.11\"          # pinned to match local dev (topic 1.4)\n      - run: pip install -r requirements.txt ansible-lint yamllint\n      - run: ansible-lint . && yamllint .          # lint stage\n      - run: pytest tests/ -x                       # test stage\n      - run: terraform plan -input=false             # dry-run; nac-validate for NaC repos\n  deploy:\n    needs: validate                                 # deploy only runs if validation passed\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: ansible-playbook -i inventory/hosts.yml site.yml\n        env:\n          NETBOX_TOKEN: ${{ secrets.NETBOX_TOKEN }}  # injected from the secret store\n          DEV_PASS: ${{ secrets.DEV_PASS }}"
+              "code": "# .github/workflows/automation-ci.yml\nname: automation-ci\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  validate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.11\"          # pinned to match local dev (topic 1.4)\n      - uses: hashicorp/setup-terraform@v3   # terraform CLI for the dry-run step\n      - run: pip install -r requirements.txt ansible-lint yamllint\n      - run: ansible-lint . && yamllint .          # lint stage\n      - run: pytest tests/ -x                       # test stage\n      - run: terraform init -backend=false && terraform plan -input=false  # dry-run (init FIRST)\n  deploy:\n    needs: validate                                 # deploy only runs if validation passed\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.11\"\n      - run: pip install ansible-core && ansible-galaxy collection install cisco.ios\n      - run: ansible-playbook -i inventory/hosts.yml site.yml\n        env:\n          NETBOX_TOKEN: ${{ secrets.NETBOX_TOKEN }}  # injected from the secret store\n          DEV_PASS: ${{ secrets.DEV_PASS }}"
             }
           ]
         },
@@ -1040,7 +1086,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Secrets never live in the repo. The code reads them from the environment; CI injects them from the secret store at runtime; .gitignore keeps local secret files out; and a history scan proves nothing leaked. If a secret was committed, rotation plus history purge is mandatory — a revert does not remove it."
+              "text": "Secrets never live in the repo. The code reads them from the environment; CI injects them from the secret store at runtime; .gitignore keeps local secret files out; and a history scan proves nothing leaked. If a secret was committed, revoke/rotate first is mandatory; history rewrite is generally unnecessary once revoked (GitHub guidance) and is reserved for data that cannot be revoked or rotated — a revert does not remove it."
             },
             {
               "kind": "code",
@@ -1076,7 +1122,7 @@
             {
               "kind": "list",
               "items": [
-                "Stage order items are always lint → test → dry-run/validate → deploy; anything that deploys before validating is wrong.",
+                "Stage order items are lint → test → dry-run/validate → deploy (jobs run in parallel unless needs: sequences them — order is a design choice; this course prescribes this safe order); anything that deploys before validating is wrong.",
                 "Secret matrices: every secret type (API token, SSH password, cloud token) ticks the vault column only.",
                 "Watch for the 'make CI pass quickly' shortcut in the scenario — it is the planted wrong answer.",
                 "Know the trigger context: pull_request triggers run validation on the PR; push to main triggers deploy."
@@ -1105,6 +1151,29 @@
                   "text": "Lint → Test → Dry-run/plan → Deploy. Validation stages catch breakage while it is cheap to fix; deploy is the only stage that touches production, so it must be last and gated on the others passing."
                 }
               ]
+            }
+          ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Stage order is fixed: lint, test, validate/dry-run, then deploy — and deploy needs the earlier stages green on main.",
+                "Protect main with required status checks and CODEOWNERS review; use short-lived feature branches and conventional commits.",
+                "Secrets live only in the CI secret store and are injected as environment variables at runtime; if one is ever committed, revoke/rotate first (history rewrite generally unnecessary once revoked — reserve it for non-revocable data, since rewrites recontaminate clones).",
+                "Hosted runners ship a preinstalled tools cache, but project dependencies and linters must still be pinned and installed by the pipeline."
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "GitLab CI note (exam workstation)",
+          "blocks": [
+            {
+              "kind": "para",
+              "text": "The official v1.2 equipment list puts GitLab 18.4 on the candidate workstation, so Module 2 may present the same pipeline ideas in GitLab CI syntax (.gitlab-ci.yml). The concepts transfer directly — stages run sequentially by default (jobs within a stage in parallel unless needs: orders them), variables/secrets are injected at runtime, and protected-branch rules gate merges — but the syntax differs: GitLab uses stages/jobs/rules/variables where GitHub Actions uses steps/needs/if/env. Learn the workflow shape once (lint, test, validate, deploy); translate the YAML dialect to whichever platform the task shows."
             }
           ]
         }
@@ -1154,7 +1223,7 @@
               "kind": "code",
               "lang": "text",
               "caption": "CODEOWNERS — review-gate configuration committed in the repo",
-              "code": "# .github/CODEOWNERS — who must approve changes to each path\n# Rules are matched top-to-bottom; the last matching pattern wins.\n# '*' covers everything not matched by a more specific pattern.\n# Syntax: <pattern> <owner1> <owner2> ...\n*                    @acme/platform-team\n/inventory/         @acme/netops\n/.github/workflows/ @acme/platform-team @acme/security\ngroup_vars/         @acme/netops\nrequirements.txt    @acme/platform-team\ntests/              @acme/platform-team"
+              "code": "# .github/CODEOWNERS — who must approve changes to each path\n# Rules are matched top-to-bottom; the last matching pattern wins.\n# '*' matches everything — put it FIRST: the LAST matching pattern in the file wins, regardless of specificity.\n# Syntax: <pattern> <owner1> <owner2> ...\n*                    @acme/platform-team\n/inventory/         @acme/netops\n/.github/workflows/ @acme/platform-team @acme/security\ngroup_vars/         @acme/netops\nrequirements.txt    @acme/platform-team\ntests/              @acme/platform-team"
             },
             {
               "kind": "callout",
@@ -1168,7 +1237,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Stage order is not negotiable: lint catches style and best-practice breakage cheaply, test catches logic breakage, build/dry-run (plan, nac-validate, --check --diff) shows intent before anything is touched, and deploy runs last. Each stage gates the next; deploy also runs only on main, so PR-triggered validation protects the trunk."
+              "text": "This course prescribes the order lint → test → dry-run → deploy: lint catches style and best-practice breakage cheaply, test catches logic breakage, build/dry-run (plan, nac-validate, --check --diff) shows intent before anything is touched, and deploy runs last. Each stage gates the next; deploy also runs only on main, so PR-triggered validation protects the trunk."
             },
             {
               "kind": "para",
@@ -1183,7 +1252,7 @@
             {
               "kind": "callout",
               "style": "warn",
-              "text": "Any pipeline that deploys before validating is wrong — validation is the gate, not a courtesy. Stage-order items are always lint → test → dry-run/validate → deploy."
+              "text": "Any pipeline that deploys before validating is wrong — validation is the gate, not a courtesy. Stage-order items are lint → test → dry-run/validate → deploy (jobs run in parallel unless needs: sequences them — order is a design choice; this course prescribes this safe order)."
             }
           ]
         },
@@ -1196,7 +1265,7 @@
             },
             {
               "kind": "para",
-              "text": "If a secret was committed, rotation plus history purge is mandatory — a revert does not remove it from history. Every job that needs a secret must declare the env mapping, and a history scan (gitleaks) plus grep proves nothing leaked before the PR merges."
+              "text": "If a secret was committed, revoke/rotate first is mandatory; history rewrite is generally unnecessary once revoked (GitHub guidance) and is reserved for data that cannot be revoked or rotated — a revert does not remove it from history. Every job that needs a secret must declare the env mapping, and a history scan (gitleaks) is evidence, not proof (no findings does not prove nothing leaked — custom formats and allowlists can miss) before the PR merges."
             },
             {
               "kind": "code",
@@ -1216,8 +1285,8 @@
         "title": "Move secrets out of the repo and gate the PR",
         "task": "A junior engineer committed the NetBox token into config.py 'to make CI pass quickly' and the lead rejected the PR. Fix the workflow properly: refactor config.py to read the token from a CI-injected environment variable, keep secret files out of the repo with .gitignore, verify no hardcoded secret remains anywhere in the tree or history, and open the fix on a feature branch so the PR's CI gates decide the merge.",
         "lang": "bash",
-        "solution": "# 1) Refactor config.py — the token comes from the CI secret store at runtime\ncat > config.py <<'EOF'\nimport os\n\nNETBOX_TOKEN = os.environ[\"NETBOX_TOKEN\"]   # injected by CI; never committed\nNETBOX_URL = os.environ.get(\"NETBOX_URL\", \"https://netbox.lab.example\")\n\ndef netbox_headers():\n    return {\"Authorization\": f\"Token {NETBOX_TOKEN}\"}\nEOF\n# 2) Keep local secret files out of the repo\nprintf '.env\\nsecrets.yml\\n' >> .gitignore\n# 3) Verify: code reads the env var, and no literal secret remains anywhere\ngrep -rn \"NETBOX_TOKEN\" . --include='*.py' --include='*.yml'\ngitleaks detect --source . --no-banner || true   # non-zero exit = leaks still present\n# 4) Rotate the leaked token in the vault (history purge alone is not enough)\n# 5) Version the fix on a feature branch; CI gates decide the merge\ngit switch -c fix/secret-hygiene\ngit add config.py .gitignore\ngit commit -m \"fix(config): read NetBox token from CI-injected env var\"\ngit push -u origin fix/secret-hygiene\ngh pr create --base main --title \"fix(config): stop committing secrets\"",
-        "verification": "grep -rn shows NETBOX_TOKEN only as os.environ reads, never a literal; gitleaks exits 0 after the vault rotation (or reports the remaining leak); git check-ignore -v secrets.yml proves .env/secrets.yml are ignored; the PR's validate job (lint → test → dry-run) runs green before merge is allowed."
+        "solution": "# 1) Refactor config.py — the token comes from the CI secret store at runtime\ncat > config.py <<'EOF'\nimport os\n\nNETBOX_TOKEN = os.environ[\"NETBOX_TOKEN\"]   # injected by CI; never committed\nNETBOX_URL = os.environ.get(\"NETBOX_URL\", \"https://netbox.lab.example\")\n\ndef netbox_headers():\n    return {\"Authorization\": f\"Token {NETBOX_TOKEN}\"}\nEOF\n# 2) Keep local secret files out of the repo\nprintf '.env\\nsecrets.yml\\n' >> .gitignore\n# 3) Verify: code reads the env var, and no literal secret remains anywhere\ngrep -rn \"NETBOX_TOKEN\" . --include='*.py' --include='*.yml'\ngitleaks detect --source . --no-banner || true   # non-zero exit = leaks still present\n# 4) Rotate the leaked token in the vault (history purge alone is not enough)\n# 5) Version the fix on a feature branch; CI gates decide the merge\ngit switch -c fix/secret-hygiene\ngit add config.py .gitignore\ngit commit -m \"fix(config): read NetBox token from CI-injected env var\"\ngit push -u origin fix/secret-hygiene\ngh pr create --base main --title \"fix(config): stop committing secrets\"\n# If the secret was EVER committed: rotation alone does not remove it from git history.\n#   git filter-repo --replace-text <(echo \"$LEAKED==>REDACTED\") && git push --force-with-lease\n# A plain revert/new commit leaves the blob readable in parent commits.",
+        "verification": "grep -rn shows NETBOX_TOKEN only as os.environ reads, never a literal; a history scan (gitleaks detect on the full history) STILL reports the original committed token after rotation until history is rewritten with git filter-repo — that is exactly why rotation comes first (or reports the remaining leak); git check-ignore -v secrets.yml proves .env/secrets.yml are ignored; the PR's validate job (lint → test → dry-run) runs green before merge is allowed."
       },
       "summary": "Git is the source-of-truth backbone: branch per change, the PR triggers ordered CI (lint → test → dry-run → deploy), review gates protect main, and secrets live in the vault injected at runtime — never committed. Conventional commits and tags keep releases reproducible."
     },
@@ -1225,7 +1294,7 @@
       "id": "1.4",
       "num": "1.4",
       "title": "Troubleshoot issues with a CI/CD pipeline",
-      "what": "Pipelines fail in three predictable classes: code-based failures (syntax, logic, test bugs), pipeline issues (wrong trigger, missing env vars/secrets, broken runner image, timeouts, flaky steps), and tool incompatibility (version drift between tools, dependency conflicts, provider/schema changes after an upgrade). The exam asks you to identify which class a failure belongs to and fix the right layer — not to guess at fixes.",
+      "what": "Mental model: classify before you fix. A failure that also happens locally lives in your code, a failure that only happens in CI lives in the runner environment, and a failure that starts after a version bump lives in tool compatibility — then reproduce that exact layer locally.\n\nPipelines fail in three predictable classes: code-based failures (syntax, logic, test bugs), pipeline issues (wrong trigger, missing env vars/secrets, broken runner image, timeouts, flaky steps), and tool incompatibility (version drift between tools, dependency conflicts, provider/schema changes after an upgrade). The exam asks you to identify which class a failure belongs to and fix the right layer — not to guess at fixes.",
       "why": "Items 1.4 are single-choice (root cause), multiple-answer (which fixes are correct), and drag-and-drop ordering (the triage steps) — D1-Q12..Q14 — and Module 2 hands you literally broken pipeline files and code to repair. Scenario chat transcripts (pinned runner versions, environment notes) are usually the deciding clue.",
       "concepts": [
         {
@@ -1393,7 +1462,7 @@
               "kind": "code",
               "lang": "text",
               "caption": "Failing CI job log (test step)",
-              "code": "# pytest output from the failing CI run\ncollected 4 items\ntests/test_collect.py::test_fanout\nImportError while loading conftest: ModuleNotFoundError: No module named 'nornir'\nE   ModuleNotFoundError: No module named 'nornir'\n!!! stopping after 1 failures !!!"
+              "code": "# pytest output from the failing CI run (real pytest -x format)\n============================= test session starts ==============================\nplatform linux -- Python 3.11.9, pytest-8.2.0, pluggy-1.5.0\nrootdir: /home/runner/work/automation\ncollected 0 items / 1 error\n\n==================================== ERRORS ====================================\n_____________________ ERROR collecting tests/test_uptime.py ______________________\nImportError while importing test module '/home/runner/work/automation/tests/test_uptime.py'.\nHint: make sure your test modules/packages have valid Python names.\ntests/test_uptime.py:3: in <module>\n    from mylib.uptime import parse_uptime\nmylib/uptime.py:2: in <module>\n    import nornir  # noqa: F401\nE   ModuleNotFoundError: No module named 'nornir'\n=========================== short test summary info ============================\nERROR tests/test_uptime.py\n=============================== 1 error in 0.42s ================================="
             },
             {
               "kind": "code",
@@ -1483,6 +1552,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Classify first: fails locally and in CI = code; CI-only = runner/pipeline environment; after a version bump = tool incompatibility.",
+                "Reproduce the exact CI step locally with pinned versions (python --version, pip check, pip freeze) before changing anything.",
+                "Pin everything in requirements.txt and provider constraints so CI and local cannot drift apart; disable-the-check is never a fix.",
+                "Verify the fix by re-running the full pipeline to green, not by a single local pass."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -1549,7 +1632,7 @@
               "kind": "code",
               "lang": "text",
               "caption": "requirements.txt — pinned so CI and local dev use identical tools",
-              "code": "# requirements.txt — pinned so CI and local dev use identical tools\n# Install with: pip install -r requirements.txt && pip check\n# pip check surfaces conflicting dependency sets (topic 1.4 triage)\nnetmiko==4.3.3              # connection layer — sync, widest vendor support\nnornir==3.4.1               # orchestration layer — inventory + threaded runners\npytest==8.3.3               # test runner for the CI test stage\nrequests==2.32.3            # REST calls (NetBox / APIs) from automation code\npyyaml==6.0.1               # YAML parsing for inventories and testbed files\ntextfsm==1.1.3              # TextFSM engine behind Netmiko's use_textfsm\njinja2==3.1.4               # templating engine used by Ansible"
+              "code": "# requirements.txt — pinned so CI and local dev use identical tools\n# Install with: pip install -r requirements.txt && pip check\n# pip check surfaces conflicting dependency sets (topic 1.4 triage)\nnetmiko==4.3.3              # connection layer — sync, widest vendor support\nnornir==3.4.1               # orchestration layer — inventory + threaded runners\nnornir-netmiko==0.2.0       # Nornir <-> Netmiko plugin (used in 1.1/1.5 examples)\nnapalm==5.0.0               # transactional diff/commit/rollback (1.2/3.2)\nscrapli==2025.1.30          # async connection layer (pinned core-driver API, 1.5)\nntc-templates==6.0.0        # TextFSM templates behind parsed collection (1.1.c)\nansible-lint==24.7.0        # CI lint gate (1.3 pipelines install this from HERE, pinned)\npytest==8.3.3               # test runner for the CI test stage\nrequests==2.32.3            # REST calls (NetBox / APIs) from automation code\npyyaml==6.0.1               # YAML parsing for inventories and testbed files\ntextfsm==1.1.3              # TextFSM engine behind Netmiko's use_textfsm\njinja2==3.1.4               # templating engine used by Ansible"
             },
             {
               "kind": "callout",
@@ -1563,7 +1646,7 @@
         "title": "Fix the CI-only import error and pin the runner",
         "task": "The pipeline's test step fails in CI with ModuleNotFoundError: No module named 'nornir' while passing locally, and a chat transcript notes the runner image's Python version. Diagnose with evidence commands (interpreter version, installed packages, dependency conflicts), then fix the workflow: check out the repo, pin setup-python to match local dev, install the pinned requirements, run pip check, record environment evidence in the log, and run pytest with fail-fast.",
         "lang": "yaml",
-        "solution": "# .github/workflows/automation-ci.yml — pinned, reproducible runner environment\nname: automation-ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.11\"            # match local dev exactly\n      - name: Install pinned dependencies\n        run: |\n          python -m pip install --upgrade pip\n          pip install -r requirements.txt   # includes nornir — fixes ModuleNotFoundError\n          pip check                         # surface dependency conflicts early\n      - name: Record environment evidence\n        run: |\n          python --version                  # expect: Python 3.11.x\n          pip freeze | grep -Ei 'nornir|pytest|scrapli'\n      - name: Test\n        run: pytest tests/ -x               # fail fast at the first failure",
+        "solution": "# .github/workflows/automation-ci.yml — pinned, reproducible runner environment\nname: automation-ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.11\"            # match local dev exactly\n      - name: Install pinned dependencies\n        run: |\n          python -m pip install --upgrade pip\n          pip install -r requirements.txt   # includes nornir — fixes ModuleNotFoundError\n          pip check                         # surface dependency conflicts early\n      - name: Record environment evidence\n        run: |\n          python --version                  # expect: Python 3.11.x\n          pip freeze | grep -Ei 'nornir|pytest|scrapli' || true   # grep exits 1 on no match; under pipefail that would fail the step\n      - name: Test\n        run: pytest tests/ -x               # fail fast at the first failure",
         "verification": "Re-run the pipeline: setup-python reports 3.11.x, pip check passes, and the evidence step logs the interpreter plus the pinned nornir/pytest versions before pytest collects and passes the import-bearing test. Locally, python -c 'import nornir' succeeds against the same requirements.txt."
       },
       "summary": "Classify the failure first — code, pipeline config/runner, or tool incompatibility — then reproduce locally and fix only that layer. Pin versions so CI and local stay identical, use the evidence rule (CI-only → environment), and always re-run CI to confirm green before merging."
@@ -1572,7 +1655,7 @@
       "id": "1.5",
       "num": "1.5",
       "title": "Diagnose network automation issues",
-      "what": "Automation fails in network-specific ways that generic CI debugging doesn't cover: long-running or hung tasks, authentication/authorization problems, connection-limit exhaustion (VTY lines and AAA rate limiting), and changes whose impact lands on the control plane versus the data plane. The exam asks you to classify the symptom into its failure domain, collect the matching evidence, and fix that layer.",
+      "what": "Mental model: name the failure domain from the symptom before touching anything — long-running task, authentication, authorization, connection limits, control plane, or data plane. Each domain has its own evidence to collect and its own structural fix; fixing the wrong layer only moves the symptom.\n\nAutomation fails in network-specific ways that generic CI debugging doesn't cover: long-running or hung tasks, authentication/authorization problems, connection-limit exhaustion (VTY lines and AAA rate limiting), and changes whose impact lands on the control plane versus the data plane. The exam asks you to classify the symptom into its failure domain, collect the matching evidence, and fix that layer.",
       "why": "Items 1.5 are single-choice (the root cause of a self-inflicted outage) and matrix (symptom → diagnostic domain) — D1-Q15, Q16 — and Module 2 troubleshooting tasks routinely involve connection or authentication failures against the exam's device fleet (IOL/Catalyst/Nexus).",
       "concepts": [
         {
@@ -1589,7 +1672,7 @@
         },
         {
           "term": "Safe concurrency",
-          "detail": "Cap in-flight sessions with a semaphore (or Nornir num_workers) sized to the fleet's smallest VTY capacity, and retry connection refusals with exponential backoff plus jitter so retries don't stampede the device."
+          "detail": "Cap in-flight sessions with a semaphore (or Nornir num_workers) sized as a GLOBAL pool of in-flight hosts (not a per-device VTY count — enforce per-target session limits separately), and retry connection refusals with exponential backoff plus jitter so retries don't stampede the device."
         },
         {
           "term": "Control-plane impact",
@@ -1602,6 +1685,10 @@
         {
           "term": "Evidence sources",
           "detail": "Device CLI (show users, show tacacs, show logging, show ip bgp summary, interface counters), AAA/TACACS+ server logs, and assurance/telemetry streams are how you confirm which failure class you're in before fixing anything."
+        },
+        {
+          "term": "VTY, AAA, control vs data plane (glossary)",
+          "detail": "VTY lines = a device's finite SSH/Telnet sessions (often 5-32). AAA (TACACS+/RADIUS) authenticates/authorizes and rate-limits login bursts. auth_strict_key=False skips SSH host-key verification (lab shortcut, MITM risk). Control plane = routing protocols (BGP Idle/Active, OSPF FULL); data plane = actual forwarding (ACL drops, CEF) - protocols can be Established while traffic still blackholes."
         }
       ],
       "install": [
@@ -1626,7 +1713,7 @@
             {
               "title": "Install Scrapli (pip)",
               "code": "python3 -m pip install scrapli",
-              "note": "Sync + async; conn_timeout/channel_timeout bound every phase so a hung device cannot stall the job."
+              "note": "Sync + async; conn_timeout/channel_timeout bound every phase so the await cannot stall the job (the worker thread still runs to its inner timeout — see limitation note)."
             },
             {
               "title": "Verify",
@@ -1661,42 +1748,49 @@
             },
             {
               "kind": "table",
-              "caption": "Symptom → failure class → first evidence to collect",
+              "caption": "Symptom → failure class → first evidence to collect → structural fix",
               "columns": [
                 "Symptom",
                 "Failure class",
-                "First evidence"
+                "First evidence",
+                "Structural fix"
               ],
               "rows": [
                 [
                   "\"Permission denied\" on login",
                   "Authentication",
-                  "AAA server logs; credentials source; certificate validity"
+                  "AAA server logs; credentials source; certificate validity",
+                  "Fix credentials/cert or AAA shared secret in the env/vault source the automation actually uses"
                 ],
                 [
                   "Login works but command/config is rejected",
                   "Authorization",
-                  "Privilege level / role mapping; token scope (show privilege)"
+                  "Privilege level / role mapping; token scope (show privilege)",
+                  "Assign the correct privilege level / API scope (TACACS+ command authorization, RBAC role)"
                 ],
                 [
                   "Devices reject new logins mid-job",
                   "Connection limits",
-                  "show users / VTY line count vs device cap; AAA rate-limit logs"
+                  "show users / VTY line count vs device cap; login-block state if configured",
+                  "Cap concurrency below the smallest VTY pool (semaphore / num_workers) + exponential backoff with jitter"
                 ],
                 [
                   "Task hangs, never completes",
                   "Long-running task",
-                  "Timeouts configured; paging state; show processes cpu on the device"
+                  "Timeouts configured; paging state; show processes cpu on the device",
+                  "Set conn/channel/command timeouts (and asyncio.wait_for per host); disable paging"
                 ],
                 [
                   "BGP neighbor down, route missing",
                   "Control plane",
-                  "show ip bgp summary; show ip route; protocol state"
+                  "show ip bgp summary; show ip route; protocol state",
+                  "Diff source of truth vs running-config; fix the routing policy/peer config, then re-verify protocol state"
                 ],
                 [
                   "Traffic blackholed, forwarding broken",
                   "Data plane",
-                  "Interface counters/drops; ACL match counters; CEF exact-route lookup"
+                  "Interface counters/drops; ACL match counters; CEF exact-route lookup",
+                  "Fix the forwarding fault via source-of-truth reconciliation (ACL/VLAN/MTU/interface config)"
                 ]
               ]
             },
@@ -1711,13 +1805,13 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "VTY lines are a finite resource per device, and AAA servers rate-limit login attempts. Uncapped fan-out exhausts both, producing refusals that look like device faults. The fix is structural: size your concurrency to the smallest VTY capacity in the fleet, hold sessions open only as long as needed, and retry refusals with exponential backoff plus jitter instead of immediate retry storms."
+              "text": "VTY lines are a finite resource per device, and opt-in login-block/lockout (on repeated FAILED attempts, off by default) can lock you out. Uncapped fan-out exhausts both, producing refusals that look like device faults. The fix is structural: size your concurrency to the smallest VTY capacity in the fleet, hold sessions open only as long as needed, and retry refusals with exponential backoff plus jitter instead of immediate retry storms."
             },
             {
               "kind": "code",
               "lang": "python",
               "caption": "Async collector with semaphore cap + backoff + jitter",
-              "code": "# collect.py — VTY-safe fan-out across 200 hosts\nimport asyncio\nimport os\nimport random\n\nfrom scrapli import AsyncScrapli\nfrom scrapli.driver.network import AsyncNetworkDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]\nMAX_CONCURRENT = 50            # tune to the fleet's smallest VTY capacity\nRETRIES = 3\nsem = asyncio.Semaphore(MAX_CONCURRENT)\n\nasync def collect(host: str):\n    async with sem:            # cap in-flight sessions — the core guardrail\n        for attempt in range(RETRIES):\n            try:\n                async with AsyncScrapli(\n                    driver=AsyncNetworkDriver, host=host,\n                    auth_username=os.environ[\"LAB_USER\"],\n                    auth_password=os.environ[\"LAB_PASS\"],\n                    auth_strict_key=False,\n                ) as conn:\n                    await conn.open_channel()\n                    resp = await conn.send_command(\"show version\")\n                    return host, resp.result\n            except ConnectionRefusedError:\n                await asyncio.sleep((2 ** attempt) + random.random())  # backoff + jitter\n        raise RuntimeError(f\"{host}: connection refused after {RETRIES} attempts\")\n\nasync def main():\n    results = await asyncio.gather(*(collect(h) for h in HOSTS), return_exceptions=True)\n    ok = [r for r in results if isinstance(r, tuple)]\n    print(f\"{len(ok)}/{len(HOSTS)} hosts collected\")\n    for r in results:\n        if isinstance(r, Exception):\n            print(\"FAILED:\", r)\n\nasyncio.run(main())"
+              "code": "# collect.py — VTY-safe fan-out across 200 hosts\n# Scrapli pinned API: scrapli==2025.1.30 core drivers (see 1.1 install note).\nimport asyncio\nimport os\nimport random\n\nfrom scrapli.driver.core import AsyncIOSXEDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]\n# GLOBAL in-flight pool size. Each host gets exactly ONE session from this job,\n# so per-device `show users` grows by at most 1 per target — the pool size is\n# NOT a per-device VTY count. Size the pool for your controller/AAA, and size\n# per-device concurrency separately if a job ever opens parallel sessions\n# to the SAME device.\nMAX_CONCURRENT = 50\nRETRIES = 3\nsem = asyncio.Semaphore(MAX_CONCURRENT)\n\nasync def collect(host: str):\n    async with sem:            # cap in-flight sessions — the core guardrail\n        for attempt in range(RETRIES):\n            try:\n                async with AsyncIOSXEDriver(\n                    host=host, transport=\"asyncssh\",\n                    auth_username=os.environ[\"LAB_USER\"],\n                    auth_password=os.environ[\"LAB_PASS\"],\n                    auth_strict_key=False,  # lab shortcut: skips host-key checks (MITM risk in prod)\n                    timeout_socket=10, timeout_transport=15, timeout_ops=20,\n                ) as conn:\n                    resp = await conn.send_command(\"show version\")\n                    return host, resp.result\n            except Exception as exc:  # Scrapli transport/auth/timeout all land here\n                if attempt == RETRIES - 1:\n                    raise RuntimeError(f\"{host}: failed after {RETRIES} attempts: {exc}\") from exc\n                await asyncio.sleep((2 ** attempt) + random.uniform(0, 1))  # backoff + jitter\n\nasync def main():\n    results = await asyncio.gather(*(collect(h) for h in HOSTS), return_exceptions=True)\n    ok = [r for r in results if isinstance(r, tuple)]\n    print(f\"{len(ok)}/{len(HOSTS)} hosts collected\")\n    for r in results:\n        if isinstance(r, Exception):\n            print(\"FAILED:\", r)\n\nasyncio.run(main())"
             },
             {
               "kind": "callout",
@@ -1781,7 +1875,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Scrapli with explicit phase timeouts",
-              "code": "# Bound every session so a hung device cannot stall the job\nimport os\n\nimport scrapli\nfrom scrapli.driver import NetworkDriver\n\nconn = scrapli.Scrapli(\n    driver=NetworkDriver,\n    host=\"10.0.1.1\",\n    auth_username=os.environ[\"LAB_USER\"],\n    auth_password=os.environ[\"LAB_PASS\"],\n    conn_timeout=30,      # TCP/SSH establishment budget\n    channel_timeout=60,   # per-command budget — a hung 'show ...' can't block forever\n)\nconn.open_channel()       # disables paging automatically for network drivers\nresp = conn.send_command(\"show version\")\nconn.close()"
+              "code": "# Bound every session so the await cannot stall the job (the worker thread still runs to its inner timeout — see limitation note)\n# (scrapli==2025.1.30 core-driver API; timeout_* are the phase budgets)\nimport os\n\nfrom scrapli.driver.core import IOSXEDriver\n\nwith IOSXEDriver(\n    host=\"10.0.1.1\",\n    auth_username=os.environ[\"LAB_USER\"],\n    auth_password=os.environ[\"LAB_PASS\"],\n    auth_strict_key=False,   # lab shortcut — production validates host keys\n    timeout_socket=30,       # TCP/SSH establishment budget\n    timeout_transport=60,    # transport (prompt/exec) budget\n    timeout_ops=60,          # per-operation budget — a hung 'show ...' can't block forever\n) as conn:\n    resp = conn.send_command(\"show version\")\n    print(resp.result)"
             }
           ]
         },
@@ -1836,6 +1930,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Login failure is authentication (401, credential/cert/AAA reachability); login OK but action denied is authorization (403, privilege level, TACACS+ command authz, API scope).",
+                "The concurrency cap is a GLOBAL pool size — this job opens one session per host, so per-device VTY load grows by one per target; keep the two quantities separate.",
+                "Bound hangs inside the worker (conn/read timeouts, paging off) and use wait_for only as the outer deadline — it does not stop the synchronous thread.",
+                "Control plane broken means protocol state (BGP Idle/Active, OSPF not FULL); data plane broken means forwarding (ACL counters, CEF, interface errors) while protocols stay healthy."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -1853,8 +1961,8 @@
             {
               "kind": "code",
               "lang": "python",
-              "caption": "Per-task deadline over a small fleet — a hung device cannot stall the job",
-              "code": "# bounded_collect.py — asyncio.wait_for bounds every host task\nimport asyncio\nimport os\nfrom concurrent.futures import ThreadPoolExecutor\nimport netmiko\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 21)]\nPER_TASK_TIMEOUT = 10            # seconds — the deadline every task honors\n\ndef collect(host: str) -> str:\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=host,\n                                  username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"],\n                                  conn_timeout=PER_TASK_TIMEOUT)\n    try:\n        return conn.send_command(\"show version\")\n    finally:\n        conn.disconnect()\n\nasync def bounded_collect(executor: ThreadPoolExecutor, host: str) -> str:\n    return await asyncio.wait_for(\n        asyncio.get_running_loop().run_in_executor(executor, collect, host),\n        timeout=PER_TASK_TIMEOUT)\n\nasync def main() -> None:\n    with ThreadPoolExecutor(max_workers=10) as executor:\n        results = await asyncio.gather(\n            *(bounded_collect(executor, h) for h in HOSTS), return_exceptions=True)\n    print(sum(isinstance(r, asyncio.TimeoutError) for r in results), \"timed out\")\n\nasyncio.run(main())"
+              "caption": "Per-task deadline over a small fleet — the await cannot stall the job (the worker thread still runs to its inner timeout — see limitation note)",
+              "code": "# bounded_collect.py — asyncio.wait_for bounds every host task\n# LIMITATION (exam-favorite nuance): wait_for bounds the AWAIT, not the thread.\n# The Netmiko call keeps running in its worker thread (holding its VTY session)\n# until Netmiko's own conn_timeout fires. So bound INSIDE collect() with\n# conn_timeout + per-command timeouts, use wait_for only as the outer guard,\n# and prefer true async I/O (Scrapli async) when hard cancellation matters.\nimport asyncio\nimport os\nfrom concurrent.futures import ThreadPoolExecutor\nimport netmiko\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 21)]\nPER_TASK_TIMEOUT = 10            # outer await deadline (seconds)\nINNER_TIMEOUT = 8                # inner Netmiko budget — must be < outer, or they race\n\ndef collect(host: str) -> str:\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=host,\n                                  username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"],\n                                  conn_timeout=INNER_TIMEOUT)\n    try:\n        return conn.send_command(\"show version\", read_timeout=INNER_TIMEOUT)\n    finally:\n        conn.disconnect()\n\nasync def bounded_collect(executor: ThreadPoolExecutor, host: str) -> str:\n    return await asyncio.wait_for(\n        asyncio.get_running_loop().run_in_executor(executor, collect, host),\n        timeout=PER_TASK_TIMEOUT)\n\nasync def main() -> None:\n    with ThreadPoolExecutor(max_workers=10) as executor:\n        results = await asyncio.gather(\n            *(bounded_collect(executor, h) for h in HOSTS), return_exceptions=True)\n    print(sum(isinstance(r, asyncio.TimeoutError) for r in results), \"timed out\")\n\nasyncio.run(main())"
             },
             {
               "kind": "details",
@@ -1883,7 +1991,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Classify the failure phase: login (authn) vs command rejection (authz)",
-              "code": "# authz_or_authn.py — where the failure occurs tells you which layer to fix\nimport os\n\nimport netmiko\n\nHOST = \"sw-core-01\"\nAUTH = {\"device_type\": \"cisco_ios\", \"host\": HOST,\n        \"username\": os.environ[\"LAB_USER\"], \"password\": os.environ[\"LAB_PASS\"],\n        \"conn_timeout\": 15}\n\ntry:\n    conn = netmiko.ConnectHandler(**AUTH)\nexcept Exception as exc:                     # login phase failure\n    print(f\"AUTHENTICATION failed for {HOST}: {exc}\")\n    print(\"Fix: credential source, TACACS+ reachability/shared secret, cert validity\")\nelse:\n    print(f\"authentication OK on {HOST}\")\n    privilege = conn.send_command(\"show privilege\")\n    # A later denied command/config would be AUTHORIZATION, not authentication\n    print(\"privilege:\", privilege.strip())\n    conn.disconnect()"
+              "code": "# authz_or_authn.py — where the failure occurs tells you which layer to fix.\n# Classify by EXCEPTION TYPE, not by blanket-catching Exception as \"authn\"\n# (DNS failures, timeouts and host-key errors are not authentication failures).\nimport os\n\nimport netmiko\nfrom netmiko.ssh_exception import NetMikoAuthenticationException, NetMikoTimeoutException\n\nHOST = \"sw-core-01\"\nAUTH = {\"device_type\": \"cisco_ios\", \"host\": HOST,\n        \"username\": os.environ[\"LAB_USER\"], \"password\": os.environ[\"LAB_PASS\"],\n        \"conn_timeout\": 15}\n\ntry:\n    conn = netmiko.ConnectHandler(**AUTH)\nexcept NetMikoAuthenticationException as exc:\n    print(f\"AUTHENTICATION failed for {HOST}: {exc}\")\n    print(\"Fix: credential source, TACACS+ reachability/shared secret, cert validity\")\nexcept NetMikoTimeoutException as exc:\n    print(f\"TRANSPORT/TIMEOUT for {HOST} (not authn): {exc}\")\nexcept Exception as exc:\n    print(f\"OTHER failure for {HOST} - classify before fixing: {type(exc).__name__}: {exc}\")\nelse:\n    try:\n        print(f\"authentication OK on {HOST}\")\n        privilege = conn.send_command(\"show privilege\")\n        # A later denied command/config would be AUTHORIZATION, not authentication\n        print(\"privilege:\", privilege.strip())\n    finally:\n        conn.disconnect()"
             },
             {
               "kind": "callout",
@@ -1969,8 +2077,8 @@
         "title": "Cap concurrency and prove the devices stay healthy",
         "task": "Acme's nightly assurance job must collect 'show version' from 200 lab IOS-XE hosts without exhausting VTY lines or tripping AAA rate limits. Implement an async collector capped by a semaphore, with exponential backoff plus jitter on connection refusals; run it; then verify device-side evidence that in-flight sessions never exceeded the cap and no exhaustion messages were logged.",
         "lang": "python",
-        "solution": "# collect.py — VTY-safe async fan-out (cap + backoff + jitter)\nimport asyncio\nimport os\nimport random\n\nfrom scrapli import AsyncScrapli\nfrom scrapli.driver.network import AsyncNetworkDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]\nMAX_CONCURRENT = 50            # stays under the devices' VTY line count\nRETRIES = 3\nsem = asyncio.Semaphore(MAX_CONCURRENT)\n\nasync def collect(host: str):\n    async with sem:            # cap in-flight sessions\n        for attempt in range(RETRIES):\n            try:\n                async with AsyncScrapli(\n                    driver=AsyncNetworkDriver, host=host,\n                    auth_username=os.environ[\"LAB_USER\"],\n                    auth_password=os.environ[\"LAB_PASS\"],\n                    auth_strict_key=False,\n                ) as conn:\n                    await conn.open_channel()\n                    resp = await conn.send_command(\"show version\")\n                    return host, resp.result\n            except ConnectionRefusedError:\n                await asyncio.sleep((2 ** attempt) + random.random())  # backoff + jitter\n        raise RuntimeError(f\"{host}: refused after {RETRIES} attempts\")\n\nasync def main():\n    results = await asyncio.gather(*(collect(h) for h in HOSTS), return_exceptions=True)\n    ok = [r for r in results if isinstance(r, tuple)]\n    print(f\"{len(ok)}/{len(HOSTS)} hosts collected\")\n    for r in results:\n        if isinstance(r, Exception):\n            print(\"FAILED:\", r)\n\nif __name__ == \"__main__\":\n    asyncio.run(main())",
-        "verification": "Run: python collect.py — prints 200/200 collected. Device-side proof: on any target, show users lists at most 50 sessions during the run, and show logging | include line shows no VTY-exhaustion messages. Re-run immediately after to confirm backoff doesn't trigger a retry storm."
+        "solution": "# collect.py — VTY-safe async fan-out (cap + backoff + jitter)\n# Scrapli pinned API: scrapli==2025.1.30 core drivers (see 1.1).\nimport asyncio\nimport os\nimport random\n\nfrom scrapli.driver.core import AsyncIOSXEDriver\n\nHOSTS = [f\"10.0.{i}.1\" for i in range(1, 201)]\nMAX_CONCURRENT = 50            # GLOBAL pool cap; 1 session per host from this job\nRETRIES = 3\nsem = asyncio.Semaphore(MAX_CONCURRENT)\n\nasync def collect(host: str):\n    async with sem:            # cap in-flight sessions\n        for attempt in range(RETRIES):\n            try:\n                async with AsyncIOSXEDriver(\n                    host=host, transport=\"asyncssh\",\n                    auth_username=os.environ[\"LAB_USER\"],\n                    auth_password=os.environ[\"LAB_PASS\"],\n                    auth_strict_key=False,  # lab shortcut: skips host-key checks\n                    timeout_socket=10, timeout_transport=15, timeout_ops=20,\n                ) as conn:\n                    resp = await conn.send_command(\"show version\")\n                    return host, resp.result\n            except Exception as exc:\n                if attempt == RETRIES - 1:\n                    raise RuntimeError(f\"{host}: failed after {RETRIES} attempts: {exc}\") from exc\n                await asyncio.sleep((2 ** attempt) + random.uniform(0, 1))  # backoff + jitter\n\nasync def main():\n    results = await asyncio.gather(*(collect(h) for h in HOSTS), return_exceptions=True)\n    ok = [r for r in results if isinstance(r, tuple)]\n    print(f\"{len(ok)}/{len(HOSTS)} hosts collected\")\n    for r in results:\n        if isinstance(r, Exception):\n            print(\"FAILED:\", r)\n\nif __name__ == \"__main__\":\n    asyncio.run(main())",
+        "verification": "Run: python collect.py — prints 200/200 collected. Device-side proof: on any target, show users lists at most one new session per target during the run, and show logging | include line shows no VTY-exhaustion messages. Re-run immediately after to confirm backoff doesn't trigger a retry storm."
       },
       "summary": "Classify the symptom into its failure domain (long-running task, authn/authz, connection limits, control plane, data plane), collect the matching evidence, and fix that layer: bound timeouts, verify AAA role/privilege, cap concurrency with backoff+jitter, or check protocol vs forwarding state."
     },
@@ -1978,7 +2086,7 @@
       "id": "1.6",
       "num": "1.6",
       "title": "Design a network automation solution that leverages AI",
-      "what": "The exam asks you to design automation solutions that use AI in one or more of three ways: agentic capabilities (an LLM reasons and calls tools to act on the network), conversational interfaces (natural language mapped to automation actions), and/or data processing (AI extracting/summarizing operational data for decisions). The concrete implementation hook is MCP servers (topic 2.4), which expose network-automation actions to LLMs with authentication, elicitation, auditing, metadata, and structured I/O — plus guardrails that keep the design safe.",
+      "what": "Mental model: ask what the AI must DO, not what model to buy. Acting on the network requires callable MCP tools with validated inputs and least-privilege scope; answering questions requires grounded retrieval (RAG); and no design may combine private data, untrusted content, and an exfiltration channel in one agent.\n\nThe exam asks you to design automation solutions that use AI in one or more of three ways: agentic capabilities (an LLM reasons and calls tools to act on the network), conversational interfaces (natural language mapped to automation actions), and/or data processing (AI extracting/summarizing operational data for decisions). The concrete implementation hook is MCP servers (topic 2.4), which expose network-automation actions to LLMs with authentication, elicitation, auditing, metadata, and structured I/O — plus guardrails that keep the design safe.",
       "why": "This is the new v1.2 focus. Items 1.6 are single-choice (which design enables action), multiple-answer (guardrails), drag-and-drop matching (MCP capability → purpose), and single-choice (which capability matters for auditing) — D1-Q17..Q20.",
       "concepts": [
         {
@@ -1998,7 +2106,7 @@
           "detail": "Tools (actions the LLM can call), resources (data exposed by URI), and prompts (templates) are the three things an MCP server exposes to an MCP client (the LLM host). Full implementation lives in Domain 2.0 topic 2.4."
         },
         {
-          "term": "MCP capability set (2.4.a–e)",
+          "term": "MCP server features required by the blueprint (2.4.a–e; protocol primitives are tools/resources/prompts)",
           "detail": "Authentication/authorization (who may call a tool), elicitation (gather missing input from the user mid-call instead of failing), logging/auditing (record every call), custom metadata (carry context between client/server), structured I/O (validated shaped inputs/outputs). Memorize the capability → purpose mapping — it is a common matching item."
         },
         {
@@ -2016,6 +2124,10 @@
         {
           "term": "Evaluation",
           "detail": "Run golden tasks (known intents → expected tool calls/outputs) and measure tool-call correctness before exposing tools in production. An unevaluated agent is an unaudited risk."
+        },
+        {
+          "term": "Embeddings and RAG in 60 seconds",
+          "detail": "An embedding model turns text into a vector; similar texts land near each other, so retrieve() cosine-matches the query vector against runbook vectors and injects the top chunks as context (RAG). MCP exposes three primitive kinds: tools (model calls them), resources (app-controlled read-only data by URI), prompts (user-selected templates)."
         }
       ],
       "install": [
@@ -2024,7 +2136,7 @@
           "steps": [
             {
               "title": "Install the MCP Python SDK (pip)",
-              "code": "python3 -m pip install \"mcp[cli]\"",
+              "code": "python3 -m pip install \"mcp[cli]>=1,<2\"  # v1 API: mcp.server.fastmcp (2.x renamed it)",
               "note": "Official python-sdk (modelcontextprotocol/python-sdk); the cli extra adds the `mcp` command (mcp dev / mcp run / mcp install). Requires Python 3.11+."
             },
             {
@@ -2038,8 +2150,8 @@
           "tool": "FastMCP (standalone)",
           "steps": [
             {
-              "title": "Install FastMCP (pip)",
-              "code": "python3 -m pip install fastmcp",
+              "title": "Install FastMCP (pip) (demoted: course uses SDK-bundled FastMCP)",
+              "code": "python3 -m # (standalone fastmcp package NOT used by this course - see MCP SDK step)",
               "note": "The maintained standalone successor to FastMCP 1.0 (fastmcp.org); use it when building new servers outside the SDK's bundled API."
             },
             {
@@ -2105,7 +2217,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Design-level MCP server: one validated, audited tool",
-              "code": "# netops_mcp.py — MCP server exposing a validated, audited tool (implementation drills in 2.4)\nimport logging\nimport os\n\nimport netmiko\nfrom mcp.server.fastmcp import FastMCP\n\nlogging.basicConfig(filename=\"audit.log\", level=logging.INFO,\n                    format=\"%(asctime)s %(levelname)s %(message)s\")\naudit = logging.getLogger(\"mcp-audit\")\n\nALLOWED_DEVICES = {\"sw-core-01\", \"sw-core-02\"}   # least-privilege scope\nmcp = FastMCP(\"netops\")\n\n@mcp.tool()\ndef get_device_state(device: str) -> str:\n    \"\"\"Read-only: return raw 'show version' output for an allowed device.\"\"\"\n    if device not in ALLOWED_DEVICES:\n        raise ValueError(f\"device {device!r} is out of scope\")\n    audit.info(\"tool=get_device_state device=%s\", device)   # 2.4.c auditing\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=device,\n                                  username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"],\n                                  conn_timeout=30)\n    try:\n        return conn.send_command(\"show version\")            # 2.4.e structured output upstream\n    finally:\n        conn.disconnect()\n\nif __name__ == \"__main__\":\n    mcp.run(transport=\"stdio\")"
+              "code": "# netops_mcp.py — MCP server exposing a validated, audited tool (implementation drills in 2.4)\nimport logging\nimport os\n\nimport netmiko\nfrom mcp.server.fastmcp import FastMCP\n\nlogging.basicConfig(filename=\"audit.log\", level=logging.INFO,\n                    format=\"%(asctime)s %(levelname)s %(message)s\")\nlogging.basicConfig(level=logging.INFO, format=\"%(asctime)s %(levelname)s %(message)s\")\naudit = logging.getLogger(\"mcp-audit\")  # without this handler, audit.info() is silently dropped\n\nALLOWED_DEVICES = {\"sw-core-01\", \"sw-core-02\"}   # least-privilege scope\nmcp = FastMCP(\"netops\")\n\n@mcp.tool()\ndef get_device_state(device: str) -> str:\n    \"\"\"Read-only: return raw 'show version' output for an allowed device.\"\"\"\n    if device not in ALLOWED_DEVICES:\n        raise ValueError(f\"device {device!r} is out of scope\")\n    audit.info(\"tool=get_device_state device=%s\", device)   # 2.4.c auditing\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=device,\n                                  username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"],\n                                  conn_timeout=30)\n    try:\n        return {\"device\": device, \"show_version\": conn.send_command(\"show version\")}  # structured output (2.4.e)            # 2.4.e structured output upstream\n    finally:\n        conn.disconnect()\n\nif __name__ == \"__main__\":\n    mcp.run(transport=\"stdio\")"
             },
             {
               "kind": "para",
@@ -2124,7 +2236,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Ground answers in authoritative data (retrieval)",
-              "code": "# Grounding: retrieve relevant runbook/model chunks instead of trusting model memory\nimport json\n\nfrom sentence_transformers import SentenceTransformer\n\nmodel = SentenceTransformer(\"all-MiniLM-L6-v2\")\ndocs = json.load(open(\"runbooks.json\"))           # [{\"text\": ..., \"source\": ...}, ...]\nembeddings = model.encode([d[\"text\"] for d in docs], normalize_embeddings=True)\n\ndef retrieve(query: str, k: int = 3):\n    scores = model.encode(query, normalize_embeddings=True) @ embeddings.T\n    return [docs[i] for i in scores.argsort()[-k:][::-1]]\n\n# The agent prompts with retrieved context:\n# context = retrieve(\"IOS-XE BGP neighbor stuck in Idle\")  -> grounded answer"
+              "code": "# Grounding: retrieve relevant runbook/model chunks instead of trusting model memory\nimport json\n\n# pip install sentence-transformers  (first run downloads all-MiniLM-L6-v2 from the Hub - needs internet)\n# create runbooks.json first: [{\"text\": \"...\", \"source\": \"runbook-bgp.md\"}, ...]\nfrom sentence_transformers import SentenceTransformer\n\nmodel = SentenceTransformer(\"all-MiniLM-L6-v2\")\ndocs = json.load(open(\"runbooks.json\"))           # [{\"text\": ..., \"source\": ...}, ...]\nembeddings = model.encode([d[\"text\"] for d in docs], normalize_embeddings=True)\n\ndef retrieve(query: str, k: int = 3):\n    scores = model.encode(query, normalize_embeddings=True) @ embeddings.T\n    return [docs[i] for i in scores.argsort()[-k:][::-1]]\n\n# The agent prompts with retrieved context:\n# context = retrieve(\"IOS-XE BGP neighbor stuck in Idle\")  -> grounded answer"
             },
             {
               "kind": "callout",
@@ -2144,7 +2256,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Write tool gated by scope + human approval",
-              "code": "# apply_change.py — the destructive counterpart, gated by two guardrails\nimport logging\n\naudit = logging.getLogger(\"mcp-audit\")\nALLOWED_DEVICES = {\"sw-core-01\", \"sw-core-02\"}\n\ndef apply_change(device: str, template_id: str, approved_by: str | None) -> str:\n    \"\"\"Refused unless the device is in scope AND a human approver is named.\"\"\"\n    if device not in ALLOWED_DEVICES:\n        raise PermissionError(f\"{device!r} out of scope (least privilege)\")\n    if not approved_by:\n        raise PermissionError(\"destructive changes require a human approver (elicit first)\")\n    audit.info(\"tool=apply_change device=%s template=%s approved_by=%s\",\n               device, template_id, approved_by)\n    return f\"queued change {template_id} on {device} for {approved_by}\""
+              "code": "# apply_change.py — the destructive counterpart, gated by two guardrails\nimport logging\n\nlogging.basicConfig(level=logging.INFO, format=\"%(asctime)s %(levelname)s %(message)s\")\naudit = logging.getLogger(\"mcp-audit\")  # without this handler, audit.info() is silently dropped\nALLOWED_DEVICES = {\"sw-core-01\", \"sw-core-02\"}\n\ndef apply_change(device: str, template_id: str, approved_by: str | None) -> str:\n    \"\"\"Refused unless the device is in scope AND a human approver is named.\"\"\"\n    if device not in ALLOWED_DEVICES:\n        raise PermissionError(f\"{device!r} out of scope (least privilege)\")\n    if not approved_by:\n        raise PermissionError(\"destructive changes require a human approver (elicit first)\")\n    audit.info(\"tool=apply_change device=%s template=%s approved_by=%s\",\n               device, template_id, approved_by)\n    return f\"queued change {template_id} on {device} for {approved_by}\""
             },
             {
               "kind": "callout",
@@ -2216,6 +2328,20 @@
                   "kind": "para",
                   "text": "Matching: 2.4.a auth/authz → control who may call the tool; 2.4.b elicitation → gather missing input mid-call; 2.4.c logging → record every call for accountability; 2.4.d metadata → carry context between client/server; 2.4.e structured I/O → shape data inputs/outputs."
                 }
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Agency requires callable tools (MCP server), not retrieved documents: RAG grounds answers, tools let an LLM act.",
+                "2.4.a–e map to distinct jobs: authn/authz, elicitation (mid-call human input), logging/auditing, custom metadata, structured I/O — auditing questions answer with logging/auditing.",
+                "Break the lethal trifecta: never combine private-data access, untrusted content ingestion, and outbound exfiltration in one agent.",
+                "Destructive tools need allowlists, validated schemas, human approval (a separate host approval control — elicitation itself gathers missing input, it is not the approval mechanism), and an audit record for every invocation — denials included."
               ]
             }
           ]
@@ -2299,7 +2425,7 @@
         "title": "Ship a validated, audited MCP tool",
         "task": "Acme wants its LLM assistant to read device state through an MCP server — but the security reviewer requires validation, least-privilege scope, and audit logging. Install the MCP server dependencies, write a FastMCP server exposing a validated read-only tool scoped to an allowlist with audit logging, prove the scope guardrail rejects an out-of-scope device, and confirm exactly one audit line per invocation.",
         "lang": "bash",
-        "solution": "# 1) Dependencies for the MCP server + device access\npip install \"mcp[cli]\" netmiko\nexport LAB_USER=labadmin LAB_PASS=labpass   # credentials from env, never literals\n# 2) netops_mcp.py — validated, audited, allowlisted read-only tool\ncat > netops_mcp.py <<'EOF'\nimport logging, os\n\nimport netmiko\nfrom mcp.server.fastmcp import FastMCP\n\nlogging.basicConfig(filename=\"audit.log\", level=logging.INFO, format=\"%(asctime)s %(levelname)s %(message)s\")\naudit = logging.getLogger(\"mcp-audit\")\nALLOWED_DEVICES = {\"sw-core-01\"}   # least-privilege scope\nmcp = FastMCP(\"netops\")\n\n@mcp.tool()\ndef get_device_state(device: str) -> str:\n    \"\"\"Read-only: raw 'show version' for an allowed device.\"\"\"\n    if device not in ALLOWED_DEVICES:\n        raise ValueError(f\"device {device!r} is out of scope\")\n    audit.info(\"tool=get_device_state device=%s\", device)\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=device, username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"], conn_timeout=30)\n    try:\n        return conn.send_command(\"show version\")\n    finally:\n        conn.disconnect()\n\nif __name__ == \"__main__\":\n    mcp.run(transport=\"stdio\")\nEOF\n# 3) Prove the scope guardrail: out-of-scope device must be rejected\npython -c \"import netops_mcp as srv\ntry:\n    srv.get_device_state('sw-core-99')\n    print('FAIL: out-of-scope device accepted')\nexcept ValueError as e:\n    print('OK: rejected ->', e)\"\n# 4) Audit evidence: exactly one log line per invocation\ngrep -c \"tool=get_device_state\" audit.log",
+        "solution": "# 1) Dependencies for the MCP server + device access\npip install \"mcp[cli]>=1,<2\" netmiko\nexport LAB_USER=labadmin LAB_PASS=labpass   # credentials from env, never literals\n# 2) netops_mcp.py — validated, audited, allowlisted read-only tool\ncat > netops_mcp.py <<'EOF'\nimport logging, os\n\nimport netmiko\nfrom mcp.server.fastmcp import FastMCP\n\nlogging.basicConfig(filename=\"audit.log\", level=logging.INFO, format=\"%(asctime)s %(levelname)s %(message)s\")\nlogging.basicConfig(level=logging.INFO, format=\"%(asctime)s %(levelname)s %(message)s\")\naudit = logging.getLogger(\"mcp-audit\")  # without this handler, audit.info() is silently dropped\nALLOWED_DEVICES = {\"sw-core-01\"}   # least-privilege scope\nmcp = FastMCP(\"netops\")\n\n@mcp.tool()\ndef get_device_state(device: str) -> str:\n    \"\"\"Read-only: raw 'show version' for an allowed device.\"\"\"\n    # Audit EVERY invocation first (denials included), then enforce scope:\n    audit.info(\"tool=get_device_state device=%s outcome=%s\", device,\n               \"allowed\" if device in ALLOWED_DEVICES else \"denied_out_of_scope\")\n    if device not in ALLOWED_DEVICES:\n        raise ValueError(f\"device {device!r} is out of scope\")\n    conn = netmiko.ConnectHandler(device_type=\"cisco_ios\", host=device, username=os.environ[\"LAB_USER\"],\n                                  password=os.environ[\"LAB_PASS\"], conn_timeout=30)\n    try:\n        return {\"device\": device, \"show_version\": conn.send_command(\"show version\")}  # structured output (2.4.e)\n    finally:\n        conn.disconnect()\n\nif __name__ == \"__main__\":\n    mcp.run(transport=\"stdio\")\nEOF\n# 3) Prove the scope guardrail: out-of-scope device must be rejected\npython -c \"import netops_mcp as srv\ntry:\n    srv.get_device_state('sw-core-99')\n    print('FAIL: out-of-scope device accepted')\nexcept ValueError as e:\n    print('OK: rejected ->', e)\"\n# 4) Audit evidence: exactly one log line per invocation (including the Step-3 denial)\ngrep -c \"tool=get_device_state\" audit.log",
         "verification": "Step 3 prints 'OK: rejected -> device 'sw-core-99' is out of scope'. A call against a reachable lab device returns 'show version' output and appends exactly one line to audit.log (grep -c increments by 1 per invocation). MCP client smoke test: npx @modelcontextprotocol/inspector python netops_mcp.py lists the tool."
       },
       "summary": "Design AI solutions around what the AI must do: agentic capabilities via MCP-exposed tools (auth, validated inputs, least-privilege scope, audit logging), conversational interfaces mapping intents to actions, and RAG-grounded data processing — with guardrails that exclude the lethal trifecta and evaluation before production."

@@ -12,7 +12,7 @@
       "id": "2.1",
       "num": "2.1",
       "title": "Build, manage & operate a Python-based REST API with a web framework",
-      "what": "A REST API exposes resources over HTTP so clients can create, read, update, and delete them using standard verbs (GET, POST, PUT/PATCH, DELETE) against URLs that identify each resource. In Python you build one with a web framework — FastAPI or Flask — which maps routes to handler functions, parses and validates request payloads, and serializes responses with explicit status codes. Acme Corp's device inventory API is the running example of the whole domain: a FastAPI service that lists and registers devices, which the CLI (2.2), API consumers (2.3), and MCP servers (2.4) all depend on.",
+      "what": "Mental model: a REST API is a route table in front of handlers, and every request walks the same four steps — parse, route, validate, respond. Status codes are the vocabulary of those steps: 201 with Location when something is created, 422 when FastAPI validation rejects the payload, 401 vs 403 for who you are vs what you may do.\n\nA REST API exposes resources over HTTP so clients can create, read, update, and delete them using standard verbs (GET, POST, PUT/PATCH, DELETE) against URLs that identify each resource. In Python you build one with a web framework — FastAPI or Flask — which maps routes to handler functions, parses and validates request payloads, and serializes responses with explicit status codes. Acme Corp's device inventory API is the running example of the whole domain: a FastAPI service that lists and registers devices, which the CLI (2.2), API consumers (2.3), and MCP servers (2.4) all depend on.",
       "why": "Topics 2.1–2.3 are the 'build and consume APIs' core of Domain 2 — the largest domain at 30% of the exam — and this topic shows up as web-format items in Module 1: POST status codes, request lifecycle ordering, OpenAPI characteristics, and authentication semantics. Everything downstream in the scenario rests on reasoning about a well-formed REST API.",
       "concepts": [
         {
@@ -141,7 +141,7 @@
             {
               "kind": "callout",
               "style": "tip",
-              "text": "A successful POST that creates a resource returns 201 Created with a Location header naming the new resource's URL. FastAPI's default POST status is 200 — declare status_code=201 explicitly."
+              "text": "A successful POST that creates a resource returns 201 Created with a Location header naming the new resource's URL. FastAPI's default POST status is 200 — declare status_code=201 explicitly — and set the Location header yourself (response.headers[\"Location\"] = ...); FastAPI does not add it automatically."
             }
           ]
         },
@@ -156,7 +156,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "inventory.py — FastAPI device inventory with creation, lookup, and conflict handling",
-              "code": "from fastapi import FastAPI, HTTPException, status\nfrom pydantic import BaseModel\n\napp = FastAPI(title=\"Acme Device Inventory\")\n\nclass Device(BaseModel):\n    id: int\n    hostname: str\n    site: str\n    os: str\n\nDEVICES: dict[int, Device] = {}\nnext_id = 0\n\n@app.get(\"/devices\", response_model=list[Device])\ndef list_devices(site: str | None = None):\n    return [d for d in DEVICES.values() if site is None or d.site == site]\n\n@app.get(\"/devices/{device_id}\", response_model=Device)\ndef get_device(device_id: int):\n    if device_id not in DEVICES:\n        raise HTTPException(status_code=404, detail=\"device not found\")\n    return DEVICES[device_id]\n\n@app.post(\"/devices\", status_code=status.HTTP_201_CREATED, response_model=Device)\ndef create_device(device: Device):\n    global next_id\n    if any(d.hostname == device.hostname for d in DEVICES.values()):\n        raise HTTPException(status_code=409, detail=\"hostname already exists\")\n    next_id += 1\n    device.id = next_id\n    DEVICES[device.id] = device\n    return device"
+              "code": "from fastapi import FastAPI, HTTPException, Response, status\nfrom pydantic import BaseModel\n\napp = FastAPI(title=\"Acme Device Inventory\")\n\nclass DeviceCreate(BaseModel):   # request shape: NO id (server assigns it)\n    hostname: str\n    site: str\n    os: str\n\nclass Device(DeviceCreate):      # response shape: id added by the server\n    id: int\n\nDEVICES: dict[int, Device] = {}\nnext_id = 0\n\n@app.get(\"/devices\", response_model=list[Device])\ndef list_devices(site: str | None = None):\n    return [d for d in DEVICES.values() if site is None or d.site == site]\n\n@app.get(\"/devices/{device_id}\", response_model=Device)\ndef get_device(device_id: int):\n    if device_id not in DEVICES:\n        raise HTTPException(status_code=404, detail=\"device not found\")\n    return DEVICES[device_id]\n\n@app.post(\"/devices\", status_code=status.HTTP_201_CREATED, response_model=Device)\ndef create_device(payload: DeviceCreate, response: Response):\n    global next_id\n    if any(d.hostname == payload.hostname for d in DEVICES.values()):\n        raise HTTPException(status_code=409, detail=\"hostname already exists\")\n    next_id += 1\n    dev = Device(id=next_id, **payload.model_dump())\n    DEVICES[dev.id] = dev\n    response.headers[\"Location\"] = f\"/devices/{dev.id}\"  # FastAPI never adds this for you\n    return dev"
             },
             {
               "kind": "code",
@@ -245,7 +245,7 @@
             {
               "kind": "callout",
               "style": "tip",
-              "text": "401 vs 403 is a guaranteed confusion point: 401 answers 'who are you?' (no valid credentials); 403 answers 'you are authenticated, but may not do this.' Acme's API returns 401 for a missing or wrong Bearer token."
+              "text": "401 vs 403 is a guaranteed confusion point: 401 answers 'who are you?' (no valid credentials); 403 answers 'you are authenticated, but may not do this.' When an endpoint is protected by a Bearer-token dependency, a missing or wrong token returns 401 (the lab API above has no auth dependency, so it never returns 401)."
             }
           ]
         },
@@ -261,7 +261,7 @@
               "items": [
                 "Wrong creation status: FastAPI defaults POST to 200; if the spec demands 201 you must pass status_code=status.HTTP_201_CREATED explicitly.",
                 "Validation confusion: FastAPI rejects invalid payloads with 422, not 400 — don't assume 'bad input means 400' for every framework.",
-                "Blocking handlers: synchronous handlers doing slow I/O freeze the event loop; use async def or off-load blocking work.",
+                "Blocking handlers: blocking I/O inside async def handlers blocks the event loop; plain def handlers run in FastAPI's threadpool (still off-load genuinely slow work).",
                 "Mutable global state: DEVICES dicts are per-process across uvicorn workers — worker 1's devices are invisible to worker 2; production APIs need shared storage.",
                 "Route shadowing: /devices/{id} registered before /devices/latest parses 'latest' as an id — register literal routes carefully.",
                 "500s instead of structured errors: exceptions escaping the handler become bare 500s; raise HTTPException so clients get a JSON error body."
@@ -326,13 +326,27 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Lifecycle order is parse, route, validate, respond — most web distractors are shuffles of this chain.",
+                "Creation returns 201 with a Location header you must set yourself (response.headers), and the request model must not require the server-assigned id.",
+                "FastAPI validation failures are 422 (including malformed JSON); 400 is the manual/Flask case. 401 = unauthenticated, 403 = authenticated but not authorized.",
+                "Register literal routes before parameterized ones, and remember in-memory state is per-process under uvicorn workers."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Build and operate the Acme inventory API",
         "task": "Create inventory.py — a FastAPI app with an in-memory device store exposing GET /devices (optional ?site= filter), GET /devices/{id} (404 when absent), and POST /devices returning 201 Created and rejecting duplicate hostnames with 409. Run it with uvicorn and probe every behavior with curl.",
         "lang": "bash",
-        "solution": "cat > inventory.py <<'EOF'\nfrom fastapi import FastAPI, HTTPException, status\nfrom pydantic import BaseModel\napp = FastAPI(title=\"Acme Device Inventory\")\n\nclass Device(BaseModel):\n    id: int\n    hostname: str\n    site: str\n    os: str\nDEVICES: dict[int, Device] = {}\nnext_id = 0\n\n@app.get(\"/devices\", response_model=list[Device])\ndef list_devices(site: str | None = None):\n    return [d for d in DEVICES.values() if site is None or d.site == site]\n\n@app.get(\"/devices/{device_id}\", response_model=Device)\ndef get_device(device_id: int):\n    if device_id not in DEVICES:\n        raise HTTPException(status_code=404, detail=\"device not found\")\n    return DEVICES[device_id]\n\n@app.post(\"/devices\", status_code=status.HTTP_201_CREATED, response_model=Device)\ndef create_device(device: Device):\n    global next_id\n    if any(d.hostname == device.hostname for d in DEVICES.values()):\n        raise HTTPException(status_code=409, detail=\"hostname already exists\")\n    next_id += 1\n    device.id = next_id\n    DEVICES[device.id] = device\n    return device\nEOF\nuvicorn inventory:app --port 8000 & sleep 2\ncurl -s -i -X POST http://localhost:8000/devices -H 'Content-Type: application/json' -d '{\"hostname\":\"nyc-sw-01\",\"site\":\"NYC\",\"os\":\"nxos\"}' | head -3\ncurl -s -o /dev/null -w '%{http_code}\\n' -X POST http://localhost:8000/devices -H 'Content-Type: application/json' -d '{\"hostname\":\"nyc-sw-01\",\"site\":\"NYC\",\"os\":\"nxos\"}'\ncurl -s 'http://localhost:8000/devices?site=NYC'\ncurl -s -o /dev/null -w '%{http_code}\\n' http://localhost:8000/devices/99",
+        "solution": "cat > inventory.py <<'EOF'\nfrom fastapi import FastAPI, HTTPException, Response, status\nfrom pydantic import BaseModel\n\napp = FastAPI(title=\"Acme Device Inventory\")\n\nclass DeviceCreate(BaseModel):   # request shape: NO id (server assigns it)\n    hostname: str\n    site: str\n    os: str\n\nclass Device(DeviceCreate):      # response shape: id added by the server\n    id: int\n\nDEVICES: dict[int, Device] = {}\nnext_id = 0\n\n@app.get(\"/devices\", response_model=list[Device])\ndef list_devices(site: str | None = None):\n    return [d for d in DEVICES.values() if site is None or d.site == site]\n\n@app.get(\"/devices/{device_id}\", response_model=Device)\ndef get_device(device_id: int):\n    if device_id not in DEVICES:\n        raise HTTPException(status_code=404, detail=\"device not found\")\n    return DEVICES[device_id]\n\n@app.post(\"/devices\", status_code=status.HTTP_201_CREATED, response_model=Device)\ndef create_device(payload: DeviceCreate, response: Response):\n    global next_id\n    if any(d.hostname == payload.hostname for d in DEVICES.values()):\n        raise HTTPException(status_code=409, detail=\"hostname already exists\")\n    next_id += 1\n    dev = Device(id=next_id, **payload.model_dump())\n    DEVICES[dev.id] = dev\n    response.headers[\"Location\"] = f\"/devices/{dev.id}\"  # FastAPI never adds this for you\n    return dev\nEOF\nuvicorn inventory:app --port 8000 & sleep 2\ncurl -s -i -X POST http://localhost:8000/devices -H 'Content-Type: application/json' -d '{\"hostname\":\"nyc-sw-01\",\"site\":\"NYC\",\"os\":\"nxos\"}' | head -5\ncurl -s -o /dev/null -w '%{http_code}\\n' -X POST http://localhost:8000/devices -H 'Content-Type: application/json' -d '{\"hostname\":\"nyc-sw-01\",\"site\":\"NYC\",\"os\":\"nxos\"}'\ncurl -s 'http://localhost:8000/devices?site=NYC'\ncurl -s -o /dev/null -w '%{http_code}\\n' http://localhost:8000/devices/99",
         "verification": "The first POST prints 'HTTP/1.1 201 Created' with a Location header; the duplicate POST prints 409; the filtered GET returns the device list; GET /devices/99 prints 404. Opening http://localhost:8000/docs shows the auto-generated Swagger UI, confirming the OpenAPI contract is live."
       },
       "summary": "A Python REST API is a route table plus handlers plus a lifecycle: parse, route, validate, respond — with 201/Location on successful creation and 401 versus 403 kept straight. FastAPI validates payloads automatically (422 on failure) and emits the language-agnostic OpenAPI contract that the rest of the Acme platform consumes.",
@@ -365,7 +379,7 @@
             },
             {
               "kind": "para",
-              "text": "Requests are stateless: each carries everything needed — credentials in headers, intent in the body — and the server keeps no per-client conversation state between them. The response has three parts: a status line, headers (Content-Type, Location on creation, authentication challenges), and the body. Knowing which stage a failure occurs at tells you which status code to expect: parse failures at 400, routing misses at 404, schema violations at 422, and handler-level conflicts at 409. Reciting the chain — parse, route, validate, respond — before opening any web item is the discipline most distractors shuffle."
+              "text": "Requests are stateless: each carries everything needed — credentials in headers, intent in the body — and the server keeps no per-client conversation state between them. The response has three parts: a status line, headers (Content-Type, Location on creation, authentication challenges), and the body. Knowing which stage a failure occurs at tells you which status code to expect: parse failures at 400 in a manual/Flask handler (FastAPI returns 422 json_invalid for malformed JSON), routing misses at 404, schema violations at 422, and handler-level conflicts at 409. Reciting the chain (a pedagogical model — Starlette actually matches routes first, and FastAPI malformed JSON surfaces as 422 after routing) — parse, route, validate, respond — before opening any web item is the discipline most distractors shuffle."
             },
             {
               "kind": "code",
@@ -421,7 +435,7 @@
             {
               "title": "Create and activate a virtual environment",
               "code": "python3 -m venv .venv\nsource .venv/bin/activate",
-              "note": "FastAPI requires Python 3.8+; the lab uses 3.12."
+              "note": "FastAPI requires Python 3.10+; the lab uses 3.12."
             },
             {
               "title": "Install FastAPI and the ASGI server",
@@ -444,7 +458,7 @@
             },
             {
               "title": "Run the app module",
-              "code": "uvicorn inventory_api:app --reload --port 8000"
+              "code": "uvicorn inventory:app --reload --port 8000"
             },
             {
               "title": "Verify the server answers",
@@ -472,7 +486,7 @@
       "id": "2.2",
       "num": "2.2",
       "title": "Build, manage & operate a Python-based CLI application to use a REST API",
-      "what": "A CLI application wraps a REST API so operators can drive it from a terminal: it parses command lines and options, authenticates to the API, issues HTTP requests, parses JSON responses, maps errors to readable messages and exit codes, and prints results for humans or machines. Python CLIs are built with Click (decorator-driven commands) or argparse (stdlib subparsers), with requests/httpx as the HTTP client. Credentials come from environment variables or a secret store — never from source code.",
+      "what": "Mental model: a CLI is a thin deterministic pipeline wrapped around an HTTP client — parse arguments, load credentials from the environment, make the request, check the status, render, and exit with a code a script can trust. Each layer owns exactly one job, and secret storage belongs to none of the visual layers.\n\nA CLI application wraps a REST API so operators can drive it from a terminal: it parses command lines and options, authenticates to the API, issues HTTP requests, parses JSON responses, maps errors to readable messages and exit codes, and prints results for humans or machines. Python CLIs are built with Click (decorator-driven commands) or argparse (stdlib subparsers), with requests/httpx as the HTTP client. Credentials come from environment variables or a secret store — never from source code.",
       "why": "The scenario's junior engineer hardcoded an API token 'to make it work fast' and the lead rejected the change — that decision is question 4, and question 5 asks you to assign responsibilities across the CLI's components. Module 1 web items test where secrets belong and what each layer of a CLI is responsible for.",
       "concepts": [
         {
@@ -486,7 +500,7 @@
         },
         {
           "term": "HTTP client layer",
-          "detail": "requests or httpx issues the actual calls. A session object holds the base URL, auth headers, and timeouts; raise_for_status() (or status checks) turns HTTP errors into exceptions the CLI can map to messages and retry policies.",
+          "detail": "requests or httpx issues the actual calls. An httpx.Client holds base_url, auth headers, and timeout defaults (requests.Session has no base_url and no default timeout — full URLs and per-request timeout= are required there); raise_for_status() (or status checks) turns HTTP errors into exceptions the CLI can map to messages and retry policies.",
           "tool": "requests / httpx"
         },
         {
@@ -563,7 +577,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "inventory_cli.py — Click CLI consuming the inventory API with env-based auth",
-              "code": "import os\nimport sys\n\nimport click\nimport httpx\n\nBASE_URL = os.environ.get(\"INVENTORY_URL\", \"http://localhost:8000\")\n\ndef client() -> httpx.Client:\n    token = os.environ.get(\"INVENTORY_API_TOKEN\")\n    if not token:\n        raise click.UsageError(\n            \"INVENTORY_API_TOKEN is not set — export it or load it from the secret store\"\n        )\n    return httpx.Client(\n        base_url=BASE_URL,\n        headers={\"Authorization\": f\"Bearer {token}\"},\n        timeout=10.0,\n    )\n\n@click.group()\ndef cli():\n    \"\"\"Acme device inventory CLI.\"\"\"\n\n@cli.command(\"list\")\n@click.option(\"--site\", help=\"Filter by site\")\n@click.option(\"--json\", \"as_json\", is_flag=True)\ndef list_devices(site, as_json):\n    \"\"\"List devices from the inventory API.\"\"\"\n    params = {\"site\": site} if site else {}\n    try:\n        with client() as c:\n            resp = c.get(\"/devices\", params=params)\n            resp.raise_for_status()\n        data = resp.json()\n    except httpx.HTTPStatusError as exc:\n        code = exc.response.status_code\n        click.echo(f\"inventory API error: HTTP {code}\", err=True)\n        sys.exit(1)\n    except httpx.HTTPError as exc:\n        click.echo(f\"connection error: {exc}\", err=True)\n        sys.exit(2)\n    if as_json:\n        click.echo(__import__(\"json\").dumps(data))\n    else:\n        for d in data:\n            click.echo(f\"{d['id']:>4}  {d['hostname']:<14} {d['site']:<6} {d['os']}\")\n\nif __name__ == \"__main__\":\n    cli()"
+              "code": "import json\nimport os\nimport sys\n\nimport click\nimport httpx\n\nBASE_URL = os.environ.get(\"INVENTORY_URL\", \"http://localhost:8000\")\n\ndef client() -> httpx.Client:\n    token = os.environ.get(\"INVENTORY_API_TOKEN\")\n    if not token:\n        raise click.UsageError(\n            \"INVENTORY_API_TOKEN is not set — export it or load it from the secret store\"\n        )\n    return httpx.Client(\n        base_url=BASE_URL,\n        headers={\"Authorization\": f\"Bearer {token}\"},\n        timeout=10.0,\n    )\n\n@click.group()\ndef cli():\n    \"\"\"Acme device inventory CLI.\"\"\"\n\n@cli.command(\"list\")\n@click.option(\"--site\", help=\"Filter by site\")\n@click.option(\"--json\", \"as_json\", is_flag=True)\ndef list_devices(site, as_json):\n    \"\"\"List devices from the inventory API.\"\"\"\n    params = {\"site\": site} if site else {}\n    try:\n        with client() as c:\n            resp = c.get(\"/devices\", params=params)\n            resp.raise_for_status()\n        data = resp.json()\n    except httpx.HTTPStatusError as exc:\n        code = exc.response.status_code\n        click.echo(f\"inventory API error: HTTP {code}\", err=True)\n        sys.exit(1)\n    except httpx.HTTPError as exc:\n        click.echo(f\"connection error: {exc}\", err=True)\n        sys.exit(2)\n    if as_json:\n        click.echo(json.dumps(data))\n    else:\n        for d in data:\n            click.echo(f\"{d['id']:>4}  {d['hostname']:<14} {d['site']:<6} {d['os']}\")\n\nif __name__ == \"__main__\":\n    cli()"
             },
             {
               "kind": "code",
@@ -619,6 +633,51 @@
               "kind": "callout",
               "style": "warn",
               "text": "Distractor pattern in question 5: options that assign secret storage to the parsing layer or the rendering layer. Secret storage belongs to configuration/environment loading — it is orthogonal to parsing, HTTP, and error handling."
+            }
+          ]
+        },
+        {
+          "heading": "Component responsibility matrix",
+          "blocks": [
+            {
+              "kind": "para",
+              "text": "Assign each CLI concern to exactly one layer — matrix items test this attribution, and distractors swap layers (e.g. putting HTTP calls in argument validators, or secret storage in the parsing/rendering layer)."
+            },
+            {
+              "kind": "table",
+              "caption": "CLI layers, responsible components, and the distractor to reject",
+              "columns": [
+                "CLI layer / concern",
+                "Responsible component",
+                "Exam distractor to reject"
+              ],
+              "rows": [
+                [
+                  "Convert argv flags/subcommands into typed arguments",
+                  "Argument parser (Click / argparse)",
+                  "Mixing HTTP calls inside argument validators"
+                ],
+                [
+                  "Execute HTTP methods, attach Authorization header, enforce timeouts",
+                  "HTTP client (httpx / requests)",
+                  "Calling resp.json() before raise_for_status()"
+                ],
+                [
+                  "Map 401/404/5xx to stderr messages and non-zero exit codes",
+                  "Error handler",
+                  "Exiting 0 when an API call fails"
+                ],
+                [
+                  "Supply API tokens without committing secrets",
+                  "Environment / secret store",
+                  "Hardcoding tokens or storing them in committed config files"
+                ]
+              ]
+            },
+            {
+              "kind": "callout",
+              "style": "tip",
+              "text": "One responsibility per layer: parsing is not HTTP, HTTP is not error handling, and secret supply belongs to configuration/environment loading — orthogonal to all three."
             }
           ]
         },
@@ -700,6 +759,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "One layer per job: parser converts argv, HTTP client executes and times out, error handler maps status to stderr plus exit code, environment/secret store supplies tokens.",
+                "Exit-code scheme for this course: 0 success, 1 API HTTP error, 2 transport failure (usage errors also exit 2 by framework convention).",
+                "Check status before parsing bodies (raise_for_status), and match the real response shape — the 2.1 API returns a bare list, paged by limit/offset when supported.",
+                "Missing token means fail fast at startup from the environment/secret store; a hardcoded token is a rejected change regardless of whether it works."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
@@ -735,7 +808,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "The HTTP client layer owns everything between structured arguments and parsed JSON: building the URL from the base URL plus path, attaching auth headers, setting a timeout, sending the request, and checking the status before parsing. A session object carries the base URL, headers, and connection settings so every call inherits them; raise_for_status() converts non-2xx responses into exceptions the CLI can map to messages and exit codes instead of silently parsing an error body as if it were data. Timeout values are mandatory — a hung API call would block the CLI forever otherwise. JSON decoding is wrapped too: malformed responses raise JSONDecodeError, which the CLI reports as an error rather than a traceback."
+              "text": "The HTTP client layer owns everything between structured arguments and parsed JSON: building the URL from the base URL plus path, attaching auth headers, setting a timeout, sending the request, and checking the status before parsing. A session object carries base_url, headers, and (httpx only) timeout defaults so every call inherits them; raise_for_status() converts non-2xx responses into exceptions the CLI can map to messages and exit codes instead of silently parsing an error body as if it were data. Timeout values are mandatory — a hung API call would block the CLI forever otherwise. JSON decoding is wrapped too: malformed responses raise JSONDecodeError, which the CLI reports as an error rather than a traceback."
             },
             {
               "kind": "para",
@@ -744,8 +817,8 @@
             {
               "kind": "code",
               "lang": "python",
-              "caption": "requests-based client — session reuse, status checks, pagination cursors",
-              "code": "import requests\n\nBASE_URL = \"http://localhost:8000\"\n\ndef list_devices(session: requests.Session, site: str | None = None) -> list[dict]:\n    \"\"\"GET /devices with an optional site filter; raise on non-2xx.\"\"\"\n    params = {\"site\": site} if site else {}\n    resp = session.get(f\"{BASE_URL}/devices\", params=params, timeout=10.0)\n    resp.raise_for_status()\n    return resp.json()\n\ndef list_all_devices(session: requests.Session) -> list[dict]:\n    \"\"\"Follow pagination cursors until the API reports no next page.\"\"\"\n    devices: list[dict] = []\n    cursor = None\n    while True:\n        params = {\"cursor\": cursor} if cursor else {}\n        resp = session.get(f\"{BASE_URL}/devices\", params=params, timeout=10.0)\n        resp.raise_for_status()\n        body = resp.json()\n        devices.extend(body[\"items\"])\n        cursor = body.get(\"next_cursor\")\n        if not cursor:\n            return devices"
+              "caption": "requests-based client — session reuse, status checks, limit/offset pagination",
+              "code": "import requests\n\nBASE_URL = \"http://localhost:8000\"\n\ndef list_devices(session: requests.Session, site: str | None = None) -> list[dict]:\n    \"\"\"GET /devices with an optional site filter; raise on non-2xx.\"\"\"\n    params = {\"site\": site} if site else {}\n    resp = session.get(f\"{BASE_URL}/devices\", params=params, timeout=10.0)\n    resp.raise_for_status()\n    return resp.json()  # the 2.1 API returns a bare JSON list (no envelope/cursor)\n\ndef list_all_devices(session: requests.Session, page_size: int = 500) -> list[dict]:\n    \"\"\"Page with limit/offset if the API supports it; stop on a short page.\"\"\"\n    devices: list[dict] = []\n    offset = 0\n    while True:\n        resp = session.get(f\"{BASE_URL}/devices\",\n                           params={\"limit\": page_size, \"offset\": offset}, timeout=10.0)\n        resp.raise_for_status()\n        batch = resp.json()\n        if isinstance(batch, dict):  # envelope-shaped APIs: items live under a key\n            batch = batch.get(\"items\") or batch.get(\"results\") or []\n        devices.extend(batch)\n        if len(batch) < page_size:\n            return devices\n        offset += page_size"
             }
           ]
         },
@@ -789,7 +862,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "render() and exit_for_status() — output modes mapped to exit codes",
-              "code": "import json\nimport sys\n\ndef render(devices: list[dict], as_json: bool) -> int:\n    \"\"\"Print results and return the process exit code.\"\"\"\n    if as_json:\n        print(json.dumps(devices))\n        return 0\n    if not devices:\n        print(\"no devices found\", file=sys.stderr)\n        return 1\n    for d in devices:\n        print(f\"{d['id']:>4}  {d['hostname']:<14} {d['site']:<6} {d['os']}\")\n    return 0\n\ndef exit_for_status(status_code: int) -> int:\n    \"\"\"Map HTTP statuses to exit codes for scripts and CI.\"\"\"\n    if status_code in (401, 403):\n        return 3\n    if status_code == 404:\n        return 4\n    if status_code >= 500:\n        return 5\n    return 1"
+              "code": "import json\nimport sys\n\ndef render(devices: list[dict], as_json: bool) -> int:\n    \"\"\"Print results. Exit codes (ONE scheme for the whole CLI):\n    0 = success, 1 = API returned an HTTP error, 2 = connection/transport\n    failure (Click usage errors also exit 2 by framework convention).\"\"\"\n    if as_json:\n        print(json.dumps(devices))\n        return 0\n    if not devices:\n        print(\"no devices found\", file=sys.stderr)\n        return 0\n    for d in devices:\n        print(f\"{d['id']:>4}  {d['hostname']:<14} {d['site']:<6} {d['os']}\")\n    return 0\n\ndef exit_for_status(status_code: int) -> int:\n    \"\"\"Map any HTTP error status to exit code 1 (stderr carries the detail).\"\"\"\n    return 0 if 200 <= status_code < 300 else 1"
             }
           ]
         }
@@ -800,7 +873,7 @@
           "steps": [
             {
               "title": "Install the HTTP client library",
-              "code": "pip install requests",
+              "code": "pip install httpx requests",
               "note": "Used by the CLI's API layer; sessions + raise_for_status()."
             },
             {
@@ -814,7 +887,7 @@
           "steps": [
             {
               "title": "Install the CLI framework",
-              "code": "pip install click",
+              "code": "pip install click\npip install httpx",
               "note": "argparse needs no install — it ships with Python."
             },
             {
@@ -828,7 +901,7 @@
           "steps": [
             {
               "title": "Install the rendering library",
-              "code": "pip install rich",
+              "code": "pip install rich\npip install httpx",
               "note": "Aligned tables for human output; --json path stays raw."
             },
             {
@@ -843,7 +916,7 @@
       "id": "2.3",
       "num": "2.3",
       "title": "Consume and use a new API, given the documentation (REST & GraphQL)",
-      "what": "Consuming a new API means reading its documentation — base URL, auth scheme, endpoints, payload shapes, status codes, and pagination — and driving it correctly without guessing. REST APIs are consumed per-resource: many endpoints, HTTP verbs, cacheable GETs. GraphQL APIs are consumed through a single endpoint where you send a query describing exactly the fields you want, and the response mirrors the shape of your query. The exam gives you documentation and tests whether you can pick the right style, build the right request, and interpret the response.",
+      "what": "Mental model: read the documentation before you write a line of client code, and extract four facts first — base URL, authentication, request/pagination shape, and the error model. REST means many endpoints and cacheable GETs; GraphQL means one endpoint whose response mirrors your query, errors included.\n\nConsuming a new API means reading its documentation — base URL, auth scheme, endpoints, payload shapes, status codes, and pagination — and driving it correctly without guessing. REST APIs are consumed per-resource: many endpoints, HTTP verbs, cacheable GETs. GraphQL APIs are consumed through a single endpoint where you send a query describing exactly the fields you want, and the response mirrors the shape of your query. The exam gives you documentation and tests whether you can pick the right style, build the right request, and interpret the response.",
       "why": "Question 6 tests GraphQL's single endpoint and query-shaped responses; question 7 is a REST-vs-GraphQL matrix (many endpoints → REST, single endpoint → GraphQL, nested fields → GraphQL, HTTP caching → REST). The scenario's topology service is GraphQL, so these items sit directly in the Acme narrative.",
       "concepts": [
         {
@@ -857,7 +930,7 @@
         },
         {
           "term": "GraphQL consumption",
-          "detail": "Every request POSTs a query document to a single /graphql endpoint. The query names fields and nesting depth explicitly; variables parameterize it; the response JSON mirrors the query structure exactly — no over-fetching, no under-fetching.",
+          "detail": "Conventionally every request POSTs a query document to a single /graphql endpoint (GET queries are legal; mutations must POST). The query names fields and nesting depth explicitly; variables parameterize it; the response JSON mirrors the query structure exactly — no over-fetching, no under-fetching.",
           "tool": "GraphQL"
         },
         {
@@ -874,7 +947,7 @@
         },
         {
           "term": "Response interpretation",
-          "detail": "GraphQL returns 200 even when the query has errors — you must inspect the body's 'errors' array. REST encodes failures in status codes. Confusing the two error models is a classic distractor."
+          "detail": "GraphQL EXECUTION errors commonly arrive inside an HTTP 200 body as an 'errors' array — always inspect the body. (Parse/validation errors may return 400, and auth failures 401 before execution; REST encodes all failures in status codes.) REST encodes failures in status codes. Confusing the two error models is a classic distractor."
         }
       ],
       "sections": [
@@ -953,7 +1026,7 @@
             {
               "kind": "list",
               "items": [
-                "REST failures live in the status code; GraphQL failures live in the 200 body's errors array.",
+                "REST failures live in the status code; GraphQL execution failures live in the 200 body's errors array (parse/validation errors may use status codes).",
                 "Both clients set timeouts and auth headers from configuration — never from source.",
                 "OpenAPI (REST) and schema introspection (GraphQL) let you generate typed clients instead of hand-rolling JSON."
               ]
@@ -1024,7 +1097,7 @@
             {
               "kind": "list",
               "items": [
-                "Treating GraphQL 200 as success: queries with errors still return HTTP 200 with an 'errors' array — always inspect the body.",
+                "Treating GraphQL 200 as success: queries with execution errors still return HTTP 200 with an 'errors' array (parse/validation errors may be 400; auth fails 401 first) — always inspect the body.",
                 "Guessing endpoints: REST docs list endpoints explicitly; if you invented /device instead of /devices, you get 404 — read the docs, don't infer.",
                 "Under-fetching on REST: related data often needs extra calls (or GraphQL nesting); counting round trips matters for latency budgets.",
                 "Auth scheme mismatch: header-based Bearer tokens vs query-parameter keys behave differently on failure (401 vs empty responses) — match the documented scheme exactly.",
@@ -1113,6 +1186,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Extract four facts from any new API's docs first: base URL/paths, authentication, request schema with pagination, and the response/error model.",
+                "REST: many endpoints, server-shaped responses, cacheable GETs, errors in HTTP status codes.",
+                "GraphQL: single endpoint, client-shaped responses in one round trip, execution errors inside an HTTP 200 errors array (parse/validation may still be 400, auth 401 first).",
+                "GraphQL queries may use GET, mutations must POST; variables parameterize documents, fragments reuse field sets."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
@@ -1122,7 +1209,7 @@
         "solution": "cat > mock_graphql.py <<'EOF'\nfrom fastapi import FastAPI\nfrom pydantic import BaseModel\napp = FastAPI()\nclass Query(BaseModel):\n    query: str\n    variables: dict | None = None\n@app.post(\"/graphql\")\ndef graphql(q: Query):\n    if \"switches\" not in q.query:\n        return {\"errors\": [{\"message\": \"query must request switches\"}]}\n    return {\"data\": {\"site\": {\"name\": \"NYC\", \"switches\": [\n        {\"hostname\": \"nyc-sw-01\", \"links\": [{\"peer\": \"nyc-sw-02\"}]}]}}}\nEOF\ncat > consume.py <<'EOF'\nimport httpx\ndef fetch_topology(base: str) -> dict:\n    query = {\"query\": \"query ($site: String!) { site(name: $site) { name \"\n                      \"switches { hostname links { peer } } } }\",\n             \"variables\": {\"site\": \"NYC\"}}\n    resp = httpx.post(f\"{base}/graphql\", json=query, timeout=10.0)\n    resp.raise_for_status()\n    body = resp.json()\n    if \"errors\" in body:\n        raise RuntimeError(f\"GraphQL errors: {body['errors']}\")\n    return body[\"data\"]\n\ndef fetch_device(base: str, device_id: int) -> dict:\n    resp = httpx.get(f\"{base}/devices/{device_id}\", timeout=10.0)\n    resp.raise_for_status()\n    return resp.json()\n\nif __name__ == \"__main__\":\n    print(\"topology:\", fetch_topology(\"http://localhost:8001\"))\n    print(\"device:\", fetch_device(\"http://localhost:8000\", 1))\nEOF\nuvicorn mock_graphql:app --port 8001 &\nuvicorn inventory:app --port 8000 &   # from topic 2.1 lab\nsleep 2\npython consume.py",
         "verification": "consume.py prints the topology dict whose 'switches' list contains nested 'links' — one request, query-shaped response — and the device dict from the REST API. Sending a query that omits 'switches' makes fetch_topology raise with the errors array contents despite HTTP 200, proving you inspect GraphQL bodies rather than trusting status codes."
       },
-      "summary": "Consuming an unfamiliar API means extracting base URL, auth, endpoints, and payload shapes from documentation, then matching the style to the data: many endpoints and cacheable GETs mean REST; a single endpoint with query-shaped nested responses means GraphQL — whose errors live inside an HTTP 200 body, not in status codes.",
+      "summary": "Consuming an unfamiliar API means extracting base URL, auth, endpoints, and payload shapes from documentation, then matching the style to the data: many endpoints and cacheable GETs mean REST; a single conventional endpoint (/graphql) with query-shaped nested responses means GraphQL — whose errors live inside an HTTP 200 body, not in status codes.",
       "subtopics": [
         {
           "id": "2.3.a",
@@ -1208,7 +1295,7 @@
       "id": "2.4",
       "num": "2.4",
       "title": "Build Python-based MCP servers for LLM integration (NEW in v1.2)",
-      "what": "The Model Context Protocol (MCP) standardizes how LLM applications discover and use server capabilities: tools (actions the model may call), resources (read-only data identified by URIs), and prompts (user-selectable templates), exchanged as JSON-RPC messages. Python MCP servers are built with the official MCP SDK or FastMCP, where decorated functions become primitives with schemas generated from type hints. Servers connect over stdio (local subprocess) or streamable HTTP (remote), and v1.2 adds elicitation — servers asking users for missing input mid-call — plus auth, logging/auditing, custom metadata, and structured I/O concerns.",
+      "what": "Mental model: an MCP server is a capability menu published over JSON-RPC — tools the model may call, resources the app controls, prompts the user selects. Security is layered on top: authentication decides who may connect, authorization decides what they may do, and elicitation plus audit logging keep destructive calls accountable.\n\nThe Model Context Protocol (MCP) standardizes how LLM applications discover and use server capabilities: tools (actions the model may call), resources (read-only data identified by URIs), and prompts (user-selectable templates), exchanged as JSON-RPC messages. Python MCP servers are built with the official MCP SDK or FastMCP, where decorated functions become primitives with schemas generated from type hints. Servers connect over stdio (local subprocess) or streamable HTTP (remote), and v1.2 adds elicitation — servers asking users for missing input mid-call — plus auth, logging/auditing, custom metadata, and structured I/O concerns.",
       "why": "2.4 is NEW in v1.2 and carries six question-bank items: authentication versus authorization (Q8), capability-to-purpose matching (Q9), guardrails against the lethal trifecta (Q10), the stdio transport (Q11), and elicitation (Q23). The scenario's MCP servers — letting an LLM act on the network — are where the security-reviewer narrative lives.",
       "concepts": [
         {
@@ -1246,6 +1333,10 @@
         {
           "term": "Logging, auditing, metadata, structured I/O",
           "detail": "Servers emit structured logs and audit records of tool invocations (who called what, when, with which arguments); custom metadata carries tenant/request context; structured output schemas type the tool results so clients can parse them deterministically."
+        },
+        {
+          "term": "async/await and decorators (60-second primer)",
+          "detail": "async def + await let one Python process interleave many network waits without a thread per device; the FastMCP decorators (@mcp.tool(), @mcp.resource(...), @mcp.prompt()) register the function under the decorated name, turning type hints into schemas."
         }
       ],
       "sections": [
@@ -1290,7 +1381,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "FastMCP server — tools, resources, and prompts as decorated functions",
-              "code": "from fastmcp import FastMCP\n\nmcp = FastMCP(\"acme-inventory\")\n\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List inventory devices, optionally filtered by site.\"\"\"\n    return INVENTORY.filter(site=site)  # calls the REST API\n\n@mcp.resource(\"inventory://sites\")\ndef sites() -> list[str]:\n    \"\"\"All sites known to the inventory service.\"\"\"\n    return sorted({d[\"site\"] for d in INVENTORY.all()})\n\n@mcp.prompt()\ndef reboot_checklist(device: str) -> str:\n    \"\"\"Prompt template for a safe reboot workflow.\"\"\"\n    return f\"Before rebooting {device}: verify redundancy, notify on-call.\""
+              "code": "from mcp.server.fastmcp import FastMCP\n\nmcp = FastMCP(\"acme-inventory\")\n\nDEVICES = [\n    {\"hostname\": \"nyc-sw-01\", \"site\": \"NYC\", \"os\": \"iosxe\"},\n    {\"hostname\": \"nyc-sw-02\", \"site\": \"NYC\", \"os\": \"iosxe\"},\n]\n\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List inventory devices, optionally filtered by site.\"\"\"\n    return [d for d in DEVICES if site is None or d[\"site\"] == site]\n\n@mcp.resource(\"inventory://sites\")\ndef sites() -> list[str]:\n    \"\"\"All sites known to the inventory service.\"\"\"\n    return sorted({d[\"site\"] for d in DEVICES})\n\n@mcp.prompt()\ndef reboot_checklist(device: str) -> str:\n    \"\"\"Prompt template for a safe reboot workflow.\"\"\"\n    return f\"Before rebooting {device}: verify redundancy, notify on-call.\"\n\nif __name__ == \"__main__\":\n    mcp.run()  # stdio transport (local subprocess) by default"
             },
             {
               "kind": "list",
@@ -1343,7 +1434,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "ops_server.py — least-privilege tools with audit logging and structured output",
-              "code": "import logging\n\nfrom fastmcp import FastMCP\n\nmcp = FastMCP(\"acme-ops\")\nlog = logging.getLogger(\"acme-ops\")\n\n@mcp.tool()\ndef get_device(hostname: str) -> dict:\n    \"\"\"Read one device's inventory record (read-only).\"\"\"\n    log.info(\"tool=get_device host=%s\", hostname)\n    return INVENTORY.get(hostname)\n\n@mcp.tool()\ndef reboot_device(hostname: str, reason: str) -> str:\n    \"\"\"Reboot a device. Destructive — require an explicit reason.\"\"\"\n    if not reason:\n        raise ValueError(\"reason is required for destructive actions\")\n    log.warning(\"tool=reboot_device host=%s reason=%s\", hostname, reason)\n    return dispatch_reboot(hostname)\n\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List devices; read-only, safe for unattended use.\"\"\"\n    return INVENTORY.filter(site=site)"
+              "code": "import logging\n\nfrom mcp.server.fastmcp import FastMCP\n\nmcp = FastMCP(\"acme-ops\")\nlog = logging.getLogger(\"acme-ops\")\n\nDEVICES = {\n    \"nyc-sw-01\": {\"hostname\": \"nyc-sw-01\", \"site\": \"NYC\", \"os\": \"iosxe\"},\n}\n\ndef dispatch_reboot(hostname: str) -> str:\n    \"\"\"Stand-in for the real dispatch (change ticket + device session).\"\"\"\n    return f\"reboot queued for {hostname} (dry-run in this example)\"\n\n@mcp.tool()\ndef get_device(hostname: str) -> dict:\n    \"\"\"Read one device's inventory record (read-only).\"\"\"\n    log.info(\"tool=get_device host=%s\", hostname)\n    return DEVICES[hostname]\n\n@mcp.tool()\ndef reboot_device(hostname: str, reason: str) -> str:\n    \"\"\"Reboot a device. Destructive — require an explicit reason.\"\"\"\n    if not reason:\n        raise ValueError(\"reason is required for destructive actions\")\n    log.warning(\"tool=reboot_device host=%s reason=%s\", hostname, reason)\n    return dispatch_reboot(hostname)\n\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List devices; read-only, safe for unattended use.\"\"\"\n    return [d for d in DEVICES.values() if site is None or d[\"site\"] == site]\n\nif __name__ == \"__main__\":\n    mcp.run()  # stdio transport by default"
             },
             {
               "kind": "list",
@@ -1404,7 +1495,7 @@
           ]
         },
         {
-          "heading": "Elicitation, logging, and structured I/O (2.4.b–f)",
+          "heading": "Elicitation, logging, and structured I/O (2.4.b–e)",
           "blocks": [
             {
               "kind": "para",
@@ -1413,8 +1504,8 @@
             {
               "kind": "code",
               "lang": "python",
-              "caption": "Elicitation — asking the operator to confirm before a destructive action",
-              "code": "from fastmcp import Context, FastMCP\nfrom fastmcp.server.elicitation import AcceptedElicitation\n\nmcp = FastMCP(\"acme-ops\")\n\n@mcp.tool()\nasync def reboot_device(device: str, ctx: Context) -> str:\n    \"\"\"Reboot a device after operator confirmation.\"\"\"\n    result = await ctx.elicit(\n        f\"Reboot {device}? This drops traffic.\", response_type=str\n    )\n    match result:\n        case AcceptedElicitation(data=\"yes\"):\n            return f\"reboot dispatched for {device}\"\n        case _:\n            return \"reboot cancelled by operator\""
+              "caption": "Elicitation — typed yes/no confirmation before a destructive action",
+              "code": "from pydantic import BaseModel\nfrom mcp.server.fastmcp import Context, FastMCP\n\nmcp = FastMCP(\"acme-ops\")\n\nclass ConfirmAction(BaseModel):\n    \"\"\"Typed elicitation schema: a yes/no the operator answers in the client.\"\"\"\n    confirm: bool\n\n@mcp.tool()\nasync def reboot_device(device: str, ctx: Context) -> str:\n    \"\"\"Reboot a device after operator confirmation.\"\"\"\n    result = await ctx.elicit(\n        message=f\"Reboot {device}? This drops traffic.\", schema=ConfirmAction)\n    # result.action is 'accept' | 'decline' | 'cancel'; .data only set on accept\n    if result.action == \"accept\" and result.data.confirm:\n        return f\"reboot dispatched for {device}\"\n    return \"reboot cancelled by operator\""
             },
             {
               "kind": "list",
@@ -1479,13 +1570,27 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Primitives: tools are model-controlled actions, resources are app-controlled read-only URIs, prompts are user-selected templates — all JSON-RPC, schemas generated from type hints.",
+                "Transports: stdio spawns a local subprocess over stdin/stdout; streamable HTTP exposes a remote server and therefore needs transport authentication.",
+                "Elicitation pauses a tool call mid-execution for typed human input/confirmation (schema model, check result.action then result.data); logging/auditing records identity, tool, arguments, and outcome.",
+                "Authorization decisions come from verified presented claims/request metadata — never from the server's own environment and never from model-supplied tool arguments."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Build a guarded FastMCP inventory server",
         "task": "Create server.py — a FastMCP server exposing a read-only list_devices tool, an inventory://sites resource, and an async reboot_device tool that elicits operator confirmation before dispatching. Verify the server starts over the stdio transport and publishes its primitives.",
         "lang": "bash",
-        "solution": "cat > server.py <<'EOF'\nimport logging\nfrom fastmcp import Context, FastMCP\nfrom fastmcp.server.elicitation import AcceptedElicitation\nDEVICES = [{\"hostname\": \"nyc-sw-01\", \"site\": \"NYC\"}]\nlog = logging.getLogger(\"acme-inventory\")\nmcp = FastMCP(\"acme-inventory\")\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List inventory devices, optionally filtered by site (read-only).\"\"\"\n    log.info(\"tool=list_devices site=%s\", site)\n    return [d for d in DEVICES if site is None or d[\"site\"] == site]\n\n@mcp.resource(\"inventory://sites\")\ndef sites() -> list[str]:\n    \"\"\"All sites known to the inventory service.\"\"\"\n    return sorted({d[\"site\"] for d in DEVICES})\n\n@mcp.tool()\nasync def reboot_device(hostname: str, ctx: Context) -> str:\n    \"\"\"Reboot a device after operator confirmation (destructive).\"\"\"\n    result = await ctx.elicit(f\"Reboot {hostname}? This drops traffic.\", response_type=str)\n    match result:\n        case AcceptedElicitation(data=\"yes\"):\n            log.warning(\"tool=reboot_device host=%s\", hostname)\n            return f\"reboot dispatched for {hostname}\"\n        case _:\n            return \"reboot cancelled by operator\"\nmcp.run()  # stdio transport by default\nEOF\npython - <<'EOF'\nimport asyncio\nfrom fastmcp import Client\nasync def main():\n    async with Client(\"server.py\") as c:\n        tools = await c.list_tools()\n        resources = await c.list_resources()\n        print(\"tools:\", [t.name for t in tools.tools], \"resources:\", [str(r) for r in resources])\nasyncio.run(main())\nEOF",
+        "solution": "cat > server.py <<'EOF'\nimport logging\nfrom pydantic import BaseModel\nfrom mcp.server.fastmcp import Context, FastMCP\n\nDEVICES = [{\"hostname\": \"nyc-sw-01\", \"site\": \"NYC\"}]\nlog = logging.getLogger(\"acme-inventory\")\nmcp = FastMCP(\"acme-inventory\")\n\nclass ConfirmReboot(BaseModel):\n    confirm: bool\n\n@mcp.tool()\ndef list_devices(site: str | None = None) -> list[dict]:\n    \"\"\"List inventory devices, optionally filtered by site (read-only).\"\"\"\n    log.info(\"tool=list_devices site=%s\", site)\n    return [d for d in DEVICES if site is None or d[\"site\"] == site]\n\n@mcp.resource(\"inventory://sites\")\ndef sites() -> list[str]:\n    \"\"\"All sites known to the inventory service.\"\"\"\n    return sorted({d[\"site\"] for d in DEVICES})\n\n@mcp.tool()\nasync def reboot_device(hostname: str, ctx: Context) -> str:\n    \"\"\"Reboot a device after operator confirmation (destructive).\"\"\"\n    result = await ctx.elicit(\n        message=f\"Reboot {hostname}? This drops traffic.\", schema=ConfirmReboot)\n    if result.action == \"accept\" and result.data.confirm:\n        log.warning(\"tool=reboot_device host=%s\", hostname)\n        return f\"reboot dispatched for {hostname}\"\n    return \"reboot cancelled by operator\"\n\nif __name__ == \"__main__\":\n    mcp.run()  # stdio transport by default\nEOF\npython - <<'EOF'\nimport asyncio\nfrom mcp import ClientSession, StdioServerParameters\nfrom mcp.client.stdio import stdio_client\n\nasync def main():\n    server = StdioServerParameters(command=\"python\", args=[\"server.py\"])\n    async with stdio_client(server) as (read, write):\n        async with ClientSession(read, write) as client:\n            await client.initialize()\n            tools = await client.list_tools()\n            resources = await client.list_resources()\n            print(\"tools:\", [t.name for t in tools.tools],\n                  \"resources:\", [str(r.uri) for r in resources.resources])\nasyncio.run(main())\nEOF",
         "verification": "The client discovery prints tools ['list_devices', 'reboot_device'] and the resource inventory://sites — proving the server publishes all three primitive classes over the stdio transport. reboot_device's signature carries the Context, and its body elicits confirmation before dispatching, satisfying the guardrail pattern from the security review."
       },
       "summary": "An MCP server publishes tools (model-controlled), resources (app-controlled), and prompts (user-controlled) via JSON-RPC over stdio or streamable HTTP, with schemas generated from Python type hints. Security is layered: auth answers who may call, authorization answers what they may do, guardrails break the lethal trifecta's legs, and elicitation gathers missing input from the user mid-call.",
@@ -1506,7 +1611,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Identity verified, then per-tool scope checked before dispatch",
-              "code": "import os\n\nfrom mcp.server import Server\nfrom mcp.types import TextContent, Tool\n\napp = Server(\"acme-ops\")\n\n@app.list_tools()\nasync def list_tools() -> list[Tool]:\n    return [\n        Tool(\n            name=\"reboot_device\",\n            description=\"Reboot a device (destructive — requires approval)\",\n            inputSchema={\n                \"type\": \"object\",\n                \"properties\": {\"hostname\": {\"type\": \"string\"}},\n                \"required\": [\"hostname\"],\n            },\n        )\n    ]\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    token = os.environ.get(\"MCP_CLIENT_TOKEN\")\n    if token != os.environ.get(\"MCP_ALLOWED_TOKEN\"):\n        raise PermissionError(\"client is not authorized to call this server\")\n    if name == \"reboot_device\":\n        scopes = os.environ.get(\"MCP_CLIENT_SCOPES\", \"\")\n        if \"ops.reboot\" not in scopes.split(\",\"):\n            raise PermissionError(\"token lacks the ops.reboot scope\")\n    return [TextContent(type=\"text\", text=f\"queued {name}\")]"
+              "code": "from mcp.server import Server\nfrom mcp.types import TextContent, Tool\n\napp = Server(\"acme-ops\")\n\n@app.list_tools()\nasync def list_tools() -> list[Tool]:\n    return [\n        Tool(\n            name=\"reboot_device\",\n            description=\"Reboot a device (destructive — requires approval)\",\n            inputSchema={\n                \"type\": \"object\",\n                \"properties\": {\"hostname\": {\"type\": \"string\"}},\n                \"required\": [\"hostname\"],\n            },\n        )\n    ]\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    # Authentication/authorization use claims PRESENTED BY THE CLIENT and verified\n    # by the server (e.g. a Bearer token validated at the transport layer, whose\n    # verified scopes arrive with the request) — never values read from the\n    # server's own environment variables, which would authorize everyone equally.\n    raise NotImplementedError(\"wire verified claims into this handler (see prose)\")\n    # if \"ops.reboot\" not in verified_scopes and name == \"reboot_device\":\n    #     raise PermissionError(\"token lacks the ops.reboot scope\")"
             },
             {
               "kind": "details",
@@ -1544,8 +1649,8 @@
             {
               "kind": "code",
               "lang": "python",
-              "caption": "ctx.elicit — operator confirmation before a destructive action",
-              "code": "from fastmcp import Context, FastMCP\nfrom fastmcp.server.elicitation import AcceptedElicitation, DeclinedElicitation\n\nmcp = FastMCP(\"acme-ops\")\n\n@mcp.tool()\nasync def delete_site(site: str, ctx: Context) -> str:\n    \"\"\"Delete every device record for a site — destructive, confirm first.\"\"\"\n    result = await ctx.elicit(\n        message=f\"Delete ALL devices in site '{site}'? This cannot be undone.\",\n        response_type=str,\n    )\n    match result:\n        case AcceptedElicitation(data=\"yes\"):\n            return f\"site '{site}' deleted\"\n        case DeclinedElicitation():\n            return \"operation declined by operator\"\n        case _:\n            return \"operation cancelled — no confirmation received\""
+              "caption": "ctx.elicit — typed confirmation before a destructive action",
+              "code": "from pydantic import BaseModel\nfrom mcp.server.fastmcp import Context, FastMCP\n\nmcp = FastMCP(\"acme-ops\")\n\nclass ConfirmAction(BaseModel):\n    \"\"\"Typed elicitation schema: a yes/no the operator answers in the client.\"\"\"\n    confirm: bool\n\n@mcp.tool()\nasync def delete_site(site: str, ctx: Context) -> str:\n    \"\"\"Delete every device record for a site — destructive, confirm first.\"\"\"\n    result = await ctx.elicit(\n        message=f\"Delete ALL devices in site '{site}'? This cannot be undone.\", schema=ConfirmAction)\n    # result.action is 'accept' | 'decline' | 'cancel'; .data only set on accept\n    if result.action == \"accept\" and result.data.confirm:\n        return f\"site '{site}' deleted\"\n    return \"reboot cancelled by operator\""
             }
           ]
         },
@@ -1575,7 +1680,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Custom metadata carries application-defined context between client and server — request identifiers, tenant names, correlation ids, approval tokens — alongside the protocol's own fields. The server uses it for authorization decisions (is this caller's tenant allowed?), routing (which backend handles this request?), and audit enrichment (which human approved this action?). Metadata travels per request rather than in the connection setup: one client session can carry different metadata per call, so authorization and auditing stay granular."
+              "text": "Custom metadata carries application-defined context between client and server — request identifiers, tenant names, correlation ids, approval tokens — alongside the protocol's own fields. The server may use it for authorization decisions ONLY from transport-verified claims (for example the verified token sub/scopes) — client-supplied _meta on its own is not proof of identity and must be validated, routing (which backend handles this request?), and audit enrichment (which human approved this action?). Metadata travels per request rather than in the connection setup: one client session can carry different metadata per call, so authorization and auditing stay granular."
             },
             {
               "kind": "para",
@@ -1585,7 +1690,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Request-scoped metadata the server acts on (tenant + approval id)",
-              "code": "from mcp.server import Server\nfrom mcp.types import TextContent, Tool\n\napp = Server(\"acme-ops\")\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    # metadata provided by the client per request (validated, never trusted blindly)\n    tenant = arguments.get(\"tenant\")\n    approval = arguments.get(\"approval_id\")\n    if tenant != \"acme-lab\":\n        raise PermissionError(f\"tenant {tenant!r} is not allowed\")\n    if name == \"reboot_device\" and approval is None:\n        raise PermissionError(\"destructive tools require an approval_id\")\n    return [TextContent(type=\"text\", text=f\"{name} approved for {tenant}\")]"
+              "code": "from mcp.server import Server\nfrom mcp.types import TextContent\n\napp = Server(\"acme-ops\")\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    # Custom metadata travels in the request _meta (or in verified token claims) —\n    # NOT in tool `arguments`, which the model supplies and can simply lie about.\n    # Read tenant/approval from the verified request context, e.g.:\n    #   meta = request_context.meta  # _meta sent by the client, validated server-side\n    #   tenant = meta.get(\"tenant\"); approval = meta.get(\"approval_id\")\n    raise NotImplementedError(\"read validated _meta/claims here — never arguments\")"
             }
           ]
         },
@@ -1595,7 +1700,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Structured data means typed schemas rather than free text: tool inputs are declared with JSON Schema (properties, types, required fields), so the client knows what to send and the server can validate before executing. Outputs are typed too — content blocks with an explicit type and payload — so consumers can parse results programmatically instead of scraping prose. The exam tests this distinction: a tool returning JSON conforming to its declared schema is structured; a tool returning a paragraph of human text is not, no matter how polite the paragraph is."
+              "text": "Structured data means typed schemas rather than free text: tool inputs are declared with JSON Schema (properties, types, required fields), so the client knows what to send and the server can validate before executing. Results may be unstructured content blocks or typed structuredContent (structured conformance applies only when an outputSchema is defined; outputSchema is optional) — so consumers can parse results programmatically instead of scraping prose. The exam tests this distinction: a tool returning JSON conforming to its declared schema is structured; a tool returning a paragraph of human text is not, no matter how polite the paragraph is."
             },
             {
               "kind": "para",
@@ -1605,7 +1710,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Typed input schema + typed text output — structured both ways",
-              "code": "from mcp.server import Server\nfrom mcp.types import EmbeddedResource, TextContent, Tool\n\napp = Server(\"acme-ops\")\n\n@app.list_tools()\nasync def list_tools() -> list[Tool]:\n    return [\n        Tool(\n            name=\"get_device\",\n            description=\"Fetch one device's inventory record\",\n            inputSchema={\n                \"type\": \"object\",\n                \"properties\": {\"hostname\": {\"type\": \"string\"}},\n                \"required\": [\"hostname\"],\n            },\n        )\n    ]\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    hostname = arguments[\"hostname\"]\n    payload = {\"hostname\": hostname, \"os\": \"nxos\", \"site\": \"NYC\"}\n    import json\n    return [\n        TextContent(type=\"text\", text=json.dumps(payload)),\n        EmbeddedResource(type=\"text\", text=payload[\"hostname\"], resource={\"uri\": f\"device://{hostname}\"}),\n    ]"
+              "code": "import json\n\nfrom mcp.server import Server\nfrom mcp.types import EmbeddedResource, TextContent, TextResourceContents, Tool\n\napp = Server(\"acme-ops\")\n\n@app.list_tools()\nasync def list_tools() -> list[Tool]:\n    return [\n        Tool(\n            name=\"get_device\",\n            description=\"Fetch one device's inventory record\",\n            inputSchema={\n                \"type\": \"object\",\n                \"properties\": {\"hostname\": {\"type\": \"string\"}},\n                \"required\": [\"hostname\"],\n            },\n        )\n    ]\n\n@app.call_tool()\nasync def call_tool(name: str, arguments: dict) -> list[TextContent]:\n    hostname = arguments[\"hostname\"]\n    payload = {\"hostname\": hostname, \"os\": \"nxos\", \"site\": \"NYC\"}\n    return [\n        TextContent(type=\"text\", text=json.dumps(payload)),\n        EmbeddedResource(\n            type=\"resource\",\n            resource=TextResourceContents(\n                uri=f\"device://{hostname}\", mimeType=\"application/json\",\n                text=json.dumps(payload)),\n        ),\n    ]"
             }
           ]
         }
@@ -1621,7 +1726,7 @@
             },
             {
               "title": "Install the SDK with CLI extras",
-              "code": "pip install \"mcp[cli]\"",
+              "code": "pip install \"\"mcp[cli]>=1,<2\"\"",
               "note": "Official PyPI package is mcp; uv add \"mcp[cli]\" works too."
             },
             {
@@ -1635,8 +1740,8 @@
           "steps": [
             {
               "title": "Install FastMCP from PyPI",
-              "code": "pip install fastmcp",
-              "note": "Pin fastmcp<3 for the v2 line the lab examples target."
+              "code": "pip install \"mcp[cli]>=1,<2\"  # official SDK; FastMCP is bundled as mcp.server.fastmcp",
+              "note": "Pin mcp<2 (v1 API: mcp.server.fastmcp) for the v2 line the lab examples target."
             },
             {
               "title": "Verify the install",
@@ -1650,7 +1755,7 @@
       "id": "2.5",
       "num": "2.5",
       "title": "Create a NETCONF filter by using XPath",
-      "what": "NETCONF is an RPC-based network management protocol (RFC 4741) that carries XML operations — get, get-config, edit-config — over SSH or TLS. Its filters select which parts of a configuration or operational state a reply contains, and subtree filters express that selection as an XML fragment matched with XPath semantics: element names, attribute predicates, and descendant axes like //. Question 12 asks you to name a specific interface in a filter; question 13 tests the XPath concepts themselves — descendant-or-self (//), attribute predicates ([@attr='v']), and the subtree filter type.",
+      "what": "Mental model: a NETCONF filter is a stencil held over the YANG data tree — only the part of the tree matching the stencil comes back. Subtree filters match XML structure (with the module namespace mandatory); XPath filters select by path and predicate instead.\n\nNETCONF is an RPC-based network management protocol (RFC 6241) that carries XML operations — get, get-config, edit-config — over SSH or TLS. Its filters select which parts of a configuration or operational state a reply contains, and subtree filters select by XML structure (namespace selection, containment/selection/content-match nodes) — // descendant axes and [predicate] syntax belong to type=\"xpath\" filters only: element names, attribute predicates, and descendant axes like //. Question 12 asks you to name a specific interface in a filter; question 13 tests the XPath concepts themselves — descendant-or-self (//), attribute predicates ([@attr='v']), and the subtree filter type.",
       "why": "NETCONF filtering sits at the heart of Domain 2's device-configuration items (2.5 and 2.6) and the scenario's NETCONF/RESTCONF pipeline driven from NetBox. Module 1 web items test filter syntax and which datastores filters apply to.",
       "concepts": [
         {
@@ -1669,11 +1774,11 @@
         },
         {
           "term": "Datastores and filters",
-          "detail": "get-config targets configuration datastores (running, candidate, startup); get targets operational state. The same subtree-filter syntax applies to both — the datastore decides which kind of data comes back."
+          "detail": "get-config targets configuration datastores (running, candidate, startup); <get> retrieves operational state. The same subtree-filter syntax applies to both — the datastore decides which kind of data comes back."
         },
         {
           "term": "Namespaces matter",
-          "detail": "Filter fragments must declare the YANG module's namespace (xmlns) so the server can match elements to the right model; without it, matching fails or matches nothing."
+          "detail": "Filter fragments must declare the YANG module's namespace (xmlns) so the server can match elements to the right model; without it the element is a namespace wildcard (RFC 6241 §6.2.1) — declare the correct xmlns to target the intended module."
         },
         {
           "term": "filter type attribute",
@@ -1683,6 +1788,10 @@
           "term": "Client tooling",
           "detail": "ncclient (Python) wraps NETCONF sessions and accepts (filter_type, filter_text) tuples for get_config/get; Cisco IOS-XR/NX-OS and other NOSs expose the same RPCs over SSH port 830.",
           "tool": "ncclient"
+        },
+        {
+          "term": "XML namespaces (60-second primer)",
+          "detail": "YANG data is XML-tagged with a namespace URI (xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\"). A subtree filter element must carry the right xmlns or it matches nothing; element names alone are ambiguous without the namespace."
         }
       ],
       "sections": [
@@ -1697,7 +1806,7 @@
               "kind": "code",
               "lang": "xml",
               "caption": "get-config for running configuration filtered to one interface",
-              "code": "<rpc message-id=\"101\" xmlns=\"urn:ietf:params:xml:ns:netconf:base:1.0\">\n  <filter type=\"subtree\">\n    <interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n      <interface>\n        <name>GigabitEthernet0/1</name>\n      </interface>\n    </interfaces>\n  </filter>\n  <source>\n    <running/>\n  </source>\n</rpc>"
+              "code": "<rpc message-id=\"101\" xmlns=\"urn:ietf:params:xml:ns:netconf:base:1.0\">\n  <get-config>\n    <source>\n      <running/>\n    </source>\n    <filter type=\"subtree\">\n      <interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n        <interface>\n          <name>GigabitEthernet0/1</name>\n        </interface>\n      </interfaces>\n    </filter>\n  </get-config>\n</rpc>"
             },
             {
               "kind": "list",
@@ -1705,7 +1814,7 @@
                 "The fragment names the container (interfaces), the list entry (interface), and the key value (name = GigabitEthernet0/1).",
                 "The server replies with only the matching subtree — all other interfaces are absent.",
                 "source selects the datastore: <running/> config, or operational state via <get>.",
-                "Namespaces on every model element are mandatory — they bind elements to YANG modules."
+                "Declare the module namespace once on the top element (descendants inherit it); an unqualified filter element is a namespace WILDCARD (RFC 6241 §6.2.1 — the server evaluates all supported namespaces), so a missing xmlns does not simply match nothing. A qualified xmlns binds the element to its intended YANG module."
               ]
             }
           ]
@@ -1762,7 +1871,7 @@
               "kind": "code",
               "lang": "text",
               "caption": "Composing selectors — descendant axis plus predicates",
-              "code": "//interface[name='GigabitEthernet0/1']   # any interface, wherever it sits\n//interface[@name='Gi0/1']               # attribute-predicate variant\n/interfaces/interface[name='Gi0/1']/state/oper-status\n//links[@direction='down']               # attribute predicate on links"
+              "code": "//interface[name='GigabitEthernet0/1']   # any interface, wherever it sits (child-element key predicate)\n/interfaces/interface[name='GigabitEthernet0/1']/state/oper-status\n//links[@direction='down']               # ATTRIBUTE predicate: only for real XML attributes (direction), never for YANG key leaves like name"
             },
             {
               "kind": "callout",
@@ -1918,13 +2027,27 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Every RPC wraps its filter in an operation element: <get-config> for configuration datastores (running/candidate/startup), <get> for configuration plus state.",
+                "Subtree filters match XML structure and REQUIRE the YANG module xmlns; a missing namespace matches nothing. The list key is a child element (<name>), not an attribute.",
+                "XPath filters carry the expression in select=\"...\": / child, // descendant-or-self, [leaf='val'] element predicate, [@attr='val'] attribute predicate, * wildcard.",
+                "NETCONF is RFC 6241 over SSH port 830 (or TLS); ncclient replies expose .data_xml (string) and .data (element) — there is no .data.xml."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Fetch one interface's running config with a subtree filter",
         "task": "Using ncclient against a NETCONF-capable device (or a simulator such as ncsim/netconf-server), connect over SSH port 830 with environment-sourced credentials and run get_config with a subtree filter naming GigabitEthernet0/1. Verify the reply contains only that interface's configuration.",
         "lang": "python",
-        "solution": "import os\n\nfrom ncclient import manager\n\nFILTER = \"\"\"\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <interface>\n    <name>GigabitEthernet0/1</name>\n  </interface>\n</interfaces>\n\"\"\"\n\nHOST = os.environ.get(\"NETCONF_HOST\", \"192.18.133.100\")\n\nwith manager.connect(\n    host=HOST,\n    port=int(os.environ.get(\"NETCONF_PORT\", \"830\")),\n    username=os.environ[\"NETCONF_USER\"],\n    password=os.environ[\"NETCONF_PASS\"],\n    hostkey_verify=False,\n    device_params={\"name\": \"csr\"},\n) as m:\n    print(\"capabilities:\", len(m.server_capabilities))\n    reply = m.get_config(source=\"running\", filter=(\"subtree\", FILTER))\n    xml = reply.data_xml\n    assert \"<name>GigabitEthernet0/1</name>\" in xml, \"target interface missing\"\n    assert xml.count(\"<interface>\") == 1, \"filter did not restrict to one interface\"\n    print(xml)",
+        "solution": "import os\n\nfrom ncclient import manager\n\nFILTER = \"\"\"\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <interface>\n    <name>GigabitEthernet0/1</name>\n  </interface>\n</interfaces>\n\"\"\"\n\nHOST = os.environ.get(\"NETCONF_HOST\", \"192.18.133.100\")\n\nwith manager.connect(\n    host=HOST,\n    port=int(os.environ.get(\"NETCONF_PORT\", \"830\")),\n    username=os.environ[\"NETCONF_USER\"],\n    password=os.environ[\"NETCONF_PASS\"],\n    hostkey_verify=False,\n    device_params={\"name\": \"csr\"},\n) as m:\n    print(\"capabilities:\", len(m.server_capabilities))\n    reply = m.get_config(source=\"running\", filter=(\"subtree\", FILTER))\n    xml = reply.data_xml\n    assert \"<name>GigabitEthernet0/1</name>\" in xml, \"target interface missing\"\n    assert xml.count('<interface>') + xml.count('<interface ') == 1  # namespace prefixes vary; parse XML in real code, \"filter did not restrict to one interface\"\n    print(xml)",
         "verification": "The script prints the server's capability count (proving the session negotiated), then the filtered reply. The two asserts guarantee the reply contains exactly one <interface> subtree and names GigabitEthernet0/1 — i.e., the subtree filter restricted the datastore correctly."
       },
       "summary": "NETCONF filters are XML fragments with type='subtree' whose nodes match against configuration (get-config) or operational state (get) datastores, using XPath mechanics: // for descendants, [name='...'] element predicates, [@attr='v'] attribute predicates, and mandatory module namespaces. NETCONF speaks XML over SSH/TLS — JSON encoding is a RESTCONF property.",
@@ -1934,7 +2057,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "A filter query selects a subtree of configuration data for retrieval: <filter><interfaces><interface>ge-0/0/1</interface></interfaces></filter> says 'give me the interfaces element containing interface ge-0/0/1'. The filter tree mirrors the configuration tree's nesting — each element narrows the selection one level deeper. Namespaces matter because NETCONF modules declare yang namespaces per element: filtering on interface without the right namespace prefix may match nothing, because the server resolves unprefixed names to its own default namespace. The exam tests two properties of filters: they select data by shape, and they travel inside the <rpc> alongside the operation — a filter never rides in a separate message."
+              "text": "A filter query selects a subtree of configuration data for retrieval: <filter><interfaces><interface><name>ge-0/0/1</name></interface></interfaces></filter> says 'give me the interfaces element containing interface ge-0/0/1'. The filter tree mirrors the configuration tree's nesting — each element narrows the selection one level deeper. Namespaces matter because NETCONF modules declare yang namespaces per element: filtering on interface without the right namespace prefix may match nothing, because the server resolves unprefixed names to its own default namespace. The exam tests two properties of filters: they select data by shape, and they travel inside the <rpc> alongside the operation — a filter never rides in a separate message."
             },
             {
               "kind": "para",
@@ -1944,7 +2067,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "ncclient filter — interface subtree selection via get()",
-              "code": "from ncclient import manager\n\nwith manager.connect(\n    host=\"10.0.0.10\",\n    port=830,\n    username=\"netconf\",\n    password=os.environ[\"NETCONF_PASS\"],\n    hostkey_verify=False,\n) as m:\n    reply = m.get(\n        filter=(\n            \"<filter><interfaces><interface>ge-0/0/1</interface>\"\n            \"</interfaces></filter>\"\n        )\n    )\n    interfaces_xml = reply.data.xml\n    print(interfaces_xml)  # only the matching subtree comes back"
+              "code": "import os\n\nfrom ncclient import manager\n\nwith manager.connect(\n    host=\"10.0.0.10\",\n    port=830,\n    username=os.environ[\"NETCONF_USER\"],\n    password=os.environ[\"NETCONF_PASS\"],\n    hostkey_verify=False,\n) as m:\n    reply = m.get(\n        filter=(\n            \"subtree\",\n            '<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">'\n            \"<interface><name>GigabitEthernet0/1</name></interface></interfaces>\",\n        )\n    )\n    print(reply.data_xml)  # only the matching subtree comes back (with its xmlns)"
             }
           ]
         },
@@ -1953,7 +2076,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "XPath addresses nodes inside the data tree: /interfaces/interface[name=ge-0/0/1] selects the interface element whose child name is ge-0/0/1; /interfaces/interface[state oper-status=up] selects only operational-up interfaces. The leading slash anchors at the root, slashes descend one level, and brackets apply predicates (child-value equality, attribute tests, position steps like [1]). XPath is how you point at exactly the node a get-config or get operation should return, and how edit-config targets the node to change."
+              "text": "XPath addresses nodes inside the data tree: /interfaces/interface[name='GigabitEthernet0/1'] selects the interface element whose child name is ge-0/0/1; /interfaces/interface[state/oper-status='up'] selects only operational-up interfaces. The leading slash anchors at the root, slashes descend one level, and brackets apply predicates (child-value equality, attribute tests, position steps like [1]). XPath is how you point at exactly the node a get-config or get operation should return, and how edit-config targets the node to change."
             },
             {
               "kind": "para",
@@ -1962,8 +2085,8 @@
             {
               "kind": "code",
               "lang": "xml",
-              "caption": "XPath-style node selection written as a NETCONF filter",
-              "code": "<filter type=\"subtree\">\n  <interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n    <interface>\n      <name>ge-0/0/1</name>\n      <state>\n        <oper-status>up</oper-status>\n      </state>\n    </interface>\n  </interfaces>\n</filter>\n<!-- selects: the interface named ge-0/0/1 whose oper-status is up -->"
+              "caption": "XPath filter — select expression inside <get-config>",
+              "code": "<get-config>\n  <source><running/></source>\n  <filter type=\"xpath\" select=\"/interfaces/interface[name='GigabitEthernet0/1']/state\"/>\n</get-config>\n<!-- XPath filter: the select attribute carries the expression; quotes are literal -->"
             }
           ]
         },
@@ -1976,7 +2099,7 @@
             },
             {
               "kind": "para",
-              "text": "Operation ordering is the practical trap: edit-config stages changes on the candidate datastore but nothing takes effect until commit; get-config reads one named datastore; copy-config moves a whole datastore's contents. An exam item showing edit-config followed by an uncommitted state is testing exactly that: the running config is unchanged until commit succeeds. ncclient wraps the same structure: m.get_config(source='running'), m.edit_config(target='candidate'), m.commit()."
+              "text": "Operation ordering is the practical trap: edit-config targets a named datastore: candidate+commit stages atomically, while <running/> (with :writable-running) takes effect immediately; get-config reads one named datastore; copy-config moves a whole datastore's contents. An exam item showing edit-config followed by an uncommitted state is testing exactly that: the running config is unchanged until commit succeeds. ncclient wraps the same structure: m.get_config(source='running'), m.edit_config(target='candidate'), m.commit()."
             },
             {
               "kind": "code",
@@ -2040,7 +2163,7 @@
       "id": "2.6",
       "num": "2.6",
       "title": "Configure devices with NETCONF/RESTCONF given YANG analysis tools (source of truth)",
-      "what": "YANG models network configuration as data trees; NETCONF and RESTCONF are the protocols that read and write those trees — NETCONF with XML RPCs over SSH/TLS, RESTCONF with HTTP methods over HTTPS using JSON or XML. Analysis tools (pyang, yanglint, yang-search) turn a YANG module into validatable trees and answer which nodes/URIs exist, so configuration can be generated from a source of truth (NetBox) instead of hand-typed CLI. Question 14 tests that the source of truth drives configuration; question 15 tests true statements about YANG trees, RESTCONF mapping, and the analysis tools — including that the stack is not 'SSH only'.",
+      "what": "Mental model: YANG defines the data trees, NETCONF and RESTCONF move them, and a source of truth generates the intent. Read the tree with pyang, prove payloads with yanglint, then address the node you mean: PATCH merges a RESTCONF entry, POST creates it, PUT replaces it.\n\nYANG models network configuration as data trees; NETCONF and RESTCONF are the protocols that read and write those trees — NETCONF with XML RPCs over SSH/TLS, RESTCONF with HTTP methods over HTTPS using JSON or XML. Analysis tools (pyang, yanglint, yang-search) turn a YANG module into validatable trees and answer which nodes/URIs exist, so configuration can be generated from a source of truth (NetBox) instead of hand-typed CLI. Question 14 tests that the source of truth drives configuration; question 15 tests true statements about YANG trees, RESTCONF mapping, and the analysis tools — including that the stack is not 'SSH only'.",
       "why": "These two topics form the scenario's configuration pipeline: NetBox as single source of truth → intent → validated push via NETCONF/RESTCONF. Module 1 items test YANG/RESTCONF mapping facts and tool capabilities; the 'SSH only' distractor is a guaranteed trap.",
       "concepts": [
         {
@@ -2054,7 +2177,7 @@
         },
         {
           "term": "NETCONF vs RESTCONF",
-          "detail": "NETCONF: XML RPCs (<rpc>/<rpc-reply>) over SSH (port 830) or TLS. RESTCONF: RFC 8040 — standard HTTP methods (GET/POST/PUT/PATCH/DELETE) over HTTPS (4334) with JSON or XML bodies. The stack supports both transports — it is not SSH-only.",
+          "detail": "NETCONF: XML RPCs (<rpc>/<rpc-reply>) over SSH (port 830) or TLS. RESTCONF: RFC 8040 — standard HTTP methods (GET/POST/PUT/PATCH/DELETE) over HTTPS (IOS XE RESTCONF rides the HTTP server ports: ip http secure-server = 443, ip http server = 80; RFC 8040 defines no port) with JSON or XML bodies. The stack supports both transports — it is not SSH-only.",
           "tool": "NETCONF / RESTCONF"
         },
         {
@@ -2137,7 +2260,7 @@
                 [
                   "Leaf",
                   "Final segment or JSON body key",
-                  ".../interface/GigabitEthernet0/1/enabled"
+                  ".../interface=GigabitEthernet0%2F1/enabled"
                 ],
                 [
                   "Operation",
@@ -2149,13 +2272,13 @@
             {
               "kind": "code",
               "lang": "bash",
-              "caption": "RESTCONF edit — merge interface config via PATCH-style POST with JSON body",
-              "code": "curl -s -X POST \\\n  'https://rtr1.acme.example:4334/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet0/1' \\\n  -u \"$NETCONF_USER:$NETCONF_PASS\" -H 'Content-Type: application/json' -k \\\n  -d '{\n    \"ietf-interfaces:interface\": {\n      \"name\": \"GigabitEthernet0/1\",\n      \"description\": \"uplink to NYC core\",\n      \"enabled\": true\n    }\n  }'"
+              "caption": "RESTCONF edit — merge interface config via PATCH with JSON body",
+              "code": "# PATCH = merge (create-or-update the named leaves); POST to an existing entry fails 409.\n# Keys containing '/' MUST be URL-encoded (%2F) or RESTCONF parses two path segments.\ncurl -s -X PATCH \\\n  'https://rtr1.acme.example:443/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet0%2F1' \\\n  -u \"$NETCONF_USER:$NETCONF_PASS\" -H 'Content-Type: application/yang-data+json' -k \\\n  -d '{\n    \"ietf-interfaces:interface\": {\n      \"name\": \"GigabitEthernet0/1\",\n      \"description\": \"uplink to NYC core\",\n      \"enabled\": true\n    }\n  }'"
             },
             {
               "kind": "callout",
               "style": "tip",
-              "text": "JSON bodies key elements as <module>:<element> — the same prefixing rule as URLs. XML bodies use namespace attributes instead. Both encode the same YANG tree."
+              "text": "JSON member names use <module>:<element> at the top level and on namespace change only (RFC 7951 §4); nested same-namespace members use the simple form. XML bodies use namespace attributes instead. Both encode the same YANG tree."
             }
           ]
         },
@@ -2170,7 +2293,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "push_interface.py — NetBox intent → validated RESTCONF edit",
-              "code": "import os\n\nimport httpx\nimport pynetbox\n\nnb = pynetbox.api(os.environ[\"NETBOX_URL\"], token=os.environ[\"NETBOX_TOKEN\"])\niface = nb.interfaces.get(name=\"Gi0/1\", device__name=\"rtr1\")\n\npayload = {\n    \"ietf-interfaces:interface\": {\n        \"name\": iface.name,\n        \"description\": iface.description or \"\",\n        \"enabled\": iface.enabled,\n        \"mtu\": iface.mtu or 1500,\n    }\n}\n\nurl = (\n    f\"https://rtr1.acme.example:4334/restconf/data/\"\n    f\"ietf-interfaces:interfaces/interface={iface.name}\"\n)\nresp = httpx.post(\n    url,\n    json=payload,\n    auth=(os.environ[\"NETCONF_USER\"], os.environ[\"NETCONF_PASS\"]),\n    verify=False,\n    timeout=15.0,\n)\nresp.raise_for_status()\nprint(f\"pushed {iface.name}: HTTP {resp.status_code}\")"
+              "code": "import os\nfrom urllib.parse import quote\n\nimport httpx\nimport pynetbox\n\nnb = pynetbox.api(os.environ[\"NETBOX_URL\"], token=os.environ[\"NETBOX_TOKEN\"])\niface = nb.interfaces.get(name=\"Gi0/1\", device__name=\"rtr1\")\n\npayload = {\n    \"ietf-interfaces:interface\": {\n        \"name\": iface.name,\n        \"description\": iface.description or \"\",\n        \"enabled\": iface.enabled,\n        \"mtu\": iface.mtu or 1500,\n    }\n}\n\n# RESTCONF: PATCH merges into the existing entry (POST would create -> 409 first time only).\n# The list key goes in the path as interface=<key>, URL-encoded (%2F for 'Gi0/1').\nurl = (\n    \"https://rtr1.acme.example:443/restconf/data/\"\n    f\"ietf-interfaces:interfaces/interface={quote(iface.name, safe='')}\"\n)\nresp = httpx.patch(\n    url,\n    json=payload,\n    headers={\"Content-Type\": \"application/yang-data+json\"},\n    auth=(os.environ[\"NETCONF_USER\"], os.environ[\"NETCONF_PASS\"]),\n    verify=\"/path/to/ca-bundle.pem\",  # never verify=False in production\n    timeout=15.0,\n)\nresp.raise_for_status()\nprint(f\"pushed {iface.name}: HTTP {resp.status_code}\")"
             },
             {
               "kind": "list",
@@ -2199,8 +2322,8 @@
             {
               "kind": "code",
               "lang": "bash",
-              "caption": "NETCONF equivalent — edit-config over SSH with a commit",
-              "code": "python - <<'EOF'\nimport os\nfrom ncclient import manager\n\nCONFIG = \"\"\"\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <interface>\n    <name>GigabitEthernet0/1</name>\n    <description>uplink to NYC core</description>\n    <enabled>true</enabled>\n  </interface>\n</interfaces>\n\"\"\"\n\nwith manager.connect(host=\"rtr1.acme.example\", port=830,\n                     username=os.environ[\"NETCONF_USER\"],\n                     password=os.environ[\"NETCONF_PASS\"],\n                     hostkey_verify=False) as m:\n    m.edit_config(target=\"running\", config=CONFIG)\nEOF"
+              "caption": "NETCONF equivalent — edit-config to candidate, then commit",
+              "code": "# Stage in the CANDIDATE datastore, review, then commit (like the RESTCONF PATCH flow):\npython - <<'EOF'\nimport os\nfrom ncclient import manager\n\nCONFIG = \"\"\"\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <interface>\n    <name>GigabitEthernet0/1</name>\n    <description>uplink to NYC core</description>\n    <enabled>true</enabled>\n  </interface>\n</interfaces>\n\"\"\"\n\nwith manager.connect(host=\"rtr1.acme.example\", port=830,\n                     username=os.environ[\"NETCONF_USER\"],\n                     password=os.environ[\"NETCONF_PASS\"],\n                     hostkey_verify=False) as m:\n    m.lock(target=\"candidate\")\n    try:\n        m.edit_config(target=\"candidate\", config=CONFIG)  # merge into candidate\n        m.commit()                                          # then commit atomically\n    finally:\n        m.unlock(target=\"candidate\")\nEOF"
             }
           ]
         },
@@ -2308,14 +2431,28 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "YANG trees map mechanically to RESTCONF URIs: /restconf/data/<module>:<container>/<list>=<key>/<leaf>, with keys URL-encoded (%2F for interface names).",
+                "PATCH merges, POST creates (409 if the entry exists), PUT replaces unwanted siblings away; JSON media type is application/yang-data+json; IOS XE RESTCONF rides the HTTP server ports (ip http secure-server = 443, ip http server = 80).",
+                "pyang validates modules and prints trees, yanglint validates instance payloads, YANG Catalog search finds modules by capability — analyze before you push.",
+                "NETCONF edits stage in candidate and commit atomically (<default-operation>merge|replace in edit-config); drive everything from a source of truth so drift is diffable."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Validate a model and push one interface via RESTCONF",
         "task": "Create a minimal YANG module describing interfaces, validate it with pyang, print its data tree, then POST the intended interface configuration to the device's RESTCONF endpoint using the module-prefixed URL and JSON key rules derived from that tree. Verify validation output, the URL shape, the body prefixing, and the response.",
         "lang": "bash",
-        "solution": "cat > acme-interfaces.yang <<'EOF'\nmodule acme-interfaces {\n  namespace \"urn:acme:params:xml:ns:yang:acme-interfaces\";\n  prefix ai;\n\n  container interfaces {\n    list interface {\n      key \"name\";\n      leaf name { type string; }\n      leaf description { type string; }\n      leaf enabled { type boolean; default true; }\n      leaf mtu { type uint16; default 1500; }\n    }\n  }\n}\nEOF\n\npip install pyang httpx\npyang acme-interfaces.yang            # structural validation — silence means valid\npyang --tree acme-interfaces.yang\n\n# Tree says: interfaces (container) > interface (keyed list by name) > leaves.\n# So the URL is /restconf/data/<module>:<container>/<list>=<key>/<leaf>\nIFACE=\"GigabitEthernet0/1\"\ncurl -s -X POST \"https://${DEVICE_IP}:4334/restconf/data/acme-interfaces:interfaces/interface=${IFACE}\" \\\n  -u \"${NETCONF_USER}:${NETCONF_PASS}\" -H 'Content-Type: application/json' -k \\\n  -d '{ \"acme-interfaces:interface\": {\n          \"name\": \"'\"${IFACE}\"'\",\n          \"description\": \"uplink to NYC core\",\n          \"enabled\": true } }' \\\n  -o /dev/null -w '%{http_code}\\n'\n\n# Read the leaf back at its mapped URL segment\ncurl -s -k -u \"${NETCONF_USER}:${NETCONF_PASS}\" \\\n  \"https://${DEVICE_IP}:4334/restconf/data/acme-interfaces:interfaces/interface=${IFACE}/description\"",
-        "verification": "pyang prints no errors (module validates) and --tree shows interfaces > interface > name/description/enabled/mtu — the exact structure the URL and body encode. The POST returns a 2xx status, and the read-back GET returns the description leaf at its mapped URL segment, confirming the YANG→RESTCONF mapping was applied correctly."
+        "solution": "cat > acme-interfaces.yang <<'EOF'\nmodule acme-interfaces {\n  namespace \"urn:acme:params:xml:ns:yang:acme-interfaces\";\n  prefix ai;\n\n  container interfaces {\n    list interface {\n      key \"name\";\n      leaf name { type string; }\n      leaf description { type string; }\n      leaf enabled { type boolean; default true; }\n      leaf mtu { type uint16; default 1500; }\n    }\n  }\n}\nEOF\n\npip install pyang httpx\npyang acme-interfaces.yang            # structural validation — silence means valid\npyang --tree acme-interfaces.yang  # prints the tree (silence is only for bare pyang validation)\n\n# Tree says: interfaces (container) > interface (keyed list by name) > leaves.\n# So the URL is /restconf/data/<module>:<container>/<list>=<key>/<leaf>\nIFACE=\"GigabitEthernet0/1\"\nENC_IFACE=$(printf %s \"$IFACE\" | sed 's|/|%2F|g')  # keys with / must be URL-encoded\ncurl -s -X PATCH \"https://${DEVICE_IP}:443/restconf/data/acme-interfaces:interfaces/interface=${ENC_IFACE}\" \\\n  -u \"${NETCONF_USER}:${NETCONF_PASS}\" -H 'Content-Type: application/yang-data+json' -k \\\n  -d '{ \"acme-interfaces:interface\": {\n          \"name\": \"'\"${IFACE}\"'\",\n          \"description\": \"uplink to NYC core\",\n          \"enabled\": true } }' \\\n  -o /dev/null -w '%{http_code}\\n'\n\n# Read the leaf back at its mapped URL segment\ncurl -s -k -u \"${NETCONF_USER}:${NETCONF_PASS}\" \\\n  \"https://${DEVICE_IP}:443/restconf/data/acme-interfaces:interfaces/interface=${ENC_IFACE}/description\"",
+        "verification": "pyang prints no errors (module validates) and --tree shows interfaces > interface > name/description/enabled/mtu — the exact structure the URL and body encode. The PATCH returns a 2xx status, and the read-back GET returns the description leaf at its mapped URL segment, confirming the YANG→RESTCONF mapping was applied correctly."
       },
       "summary": "YANG defines the data trees; NETCONF (XML RPCs over SSH/TLS) and RESTCONF (HTTP methods over HTTPS) move them; pyang/yanglint/yang-search analyze them; and a source of truth like NetBox generates configuration so changes are reviewable and drift is detectable. RESTCONF URIs follow the fixed /restconf/data/<module>:<container>/<list>=<key>/<leaf> mapping — and the stack is never 'SSH only'.",
       "subtopics": [
@@ -2324,7 +2461,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "NETCONF and RESTCONF manipulate the same config datastores through different protocols: NETCONF speaks XML RPC over SSH/TLS (port 830), RESTCONF speaks HTTP methods against RFC 8040 resource paths (port 443 typically, over HTTPS). NETCONF's edit-config/commit pair is transactional — candidate datastore, staged changes, explicit commit — while RESTCONF's PATCH is applied to a target resource directly, with ?content=configured|draft staging variants and an operation commit RPC when needed. Both support locking, both answer to the same datastores (running, startup, candidate), and both carry errors as structured bodies."
+              "text": "NETCONF and RESTCONF manipulate the same config datastores through different protocols: NETCONF speaks XML RPC over SSH/TLS (port 830), RESTCONF speaks HTTP methods against RFC 8040 resource paths (port 443 typically, over HTTPS). NETCONF's edit-config/commit pair is transactional — candidate datastore, staged changes, explicit commit — while RESTCONF's PATCH is applied to a target resource directly, with content=config|nonconfig|all for GETs (RFC 8040 §4.8.1) and NMDA datastores under /restconf/ds/<datastore> (RFC 8527). Base RESTCONF has no commit RPC and no client lock operation — transaction management is server-handled, both answer to the same datastores (running, startup, candidate), and both carry errors as structured bodies."
             },
             {
               "kind": "para",
@@ -2334,7 +2471,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Same change, two protocols — NETCONF RPC vs RESTCONF PATCH",
-              "code": "# NETCONF: XML RPC over SSH (port 830), staged then committed\nnetconf-client edit-config --target candidate \\\n  --config '<interfaces xmlns=\"...\"><interface><name>ge-0/0/1</name><enabled>false</enabled></interface></interfaces>'\nnetconf-client commit\n\n# RESTCONF: HTTP PATCH against the resource path (port 443)\ncurl -X PATCH https://router.acme.example:443/restconf/data/ietf-interfaces:interfaces/interface=ge-0/0/1 \\\n  -u netconf:$(cat ~/.netconf_pass) \\\n  -H \"Content-Type: application/yang-data+xml\" \\\n  --data '<interface xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\"><enabled>false</enabled></interface>'\n\n# RESTCONF staged variant: append ?content=draft then the commit RPC"
+              "code": "# NETCONF: XML RPC over SSH (port 830), staged then committed\nnetconf-client edit-config --target candidate \\\n  --config '<interfaces xmlns=\"...\"><interface><name>ge-0/0/1</name><enabled>false</enabled></interface></interfaces>'\nnetconf-client commit\n\n# RESTCONF: HTTP PATCH against the resource path (port 443)\ncurl -X PATCH https://router.acme.example:443/restconf/data/ietf-interfaces:interfaces/interface=ge-0/0/1 \\\n  -u netconf:$(cat ~/.netconf_pass) \\\n  -H \"Content-Type: application/yang-data+xml\" \\\n  --data '<interface xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\"><enabled>false</enabled></interface>'\n\n# RESTCONF staged variant: stage via the candidate datastore (NETCONF) — RFC 8040 base defines no draft-content staging parameter; use a candidate/commit-capable flow or PATCH directly"
             }
           ]
         },
@@ -2353,7 +2490,7 @@
               "kind": "code",
               "lang": "xml",
               "caption": "edit-config with explicit defaults — merge keeps siblings, replace deletes them",
-              "code": "<!-- merge: only the named interface changes, siblings untouched -->\n<edit-config>\n  <target><candidate/></target>\n  <default>merge</default>\n  <config>\n    <interfaces>\n      <interface>\n        <name>ge-0/0/1</name>\n        <description>uplink to core</description>\n      </interface>\n    </interfaces>\n  </config>\n</edit-config>\n\n<!-- replace: every interface NOT named ge-0/0/1 is deleted -->\n<edit-config>\n  <target><candidate/></target>\n  <default>replace</default>\n  <config>\n    <interfaces>\n      <interface>\n        <name>ge-0/0/1</name>\n        <description>uplink to core</description>\n      </interface>\n    </interfaces>\n  </config>\n</edit-config>"
+              "code": "<!-- merge: only the named interface changes, siblings untouched -->\n<edit-config>\n  <target><candidate/></target>\n  <default-operation>merge</default-operation>\n  <config>\n    <interfaces>\n      <interface>\n        <name>ge-0/0/1</name>\n        <description>uplink to core</description>\n      </interface>\n    </interfaces>\n  </config>\n</edit-config>\n\n<!-- replace: every interface NOT named ge-0/0/1 is deleted -->\n<edit-config>\n  <target><candidate/></target>\n  <default-operation>replace</default-operation>\n  <config>\n    <interfaces>\n      <interface>\n        <name>ge-0/0/1</name>\n        <description>uplink to core</description>\n      </interface>\n    </interfaces>\n  </config>\n</edit-config>"
             }
           ]
         },
@@ -2362,7 +2499,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "The validation workflow is tool-chained: pyang proves syntactic validity of a module (pip install pyang; pyang --tree module.yang prints the tree of nodes), yanglint proves validity against a target model or against other modules (yanglint -s module.yang with strict mode; part of libyang — apt install yang-tools on Ubuntu, brew install libyang on macOS), and the Yang Catalog's yang-search frontend locates modules by keyword when you need the definition yourself. Syntactic validity means the module parses and references resolve; semantic validity means the module's constraints and references hold against the models it imports. Running all three answers 'is this module valid, and what does it define?'"
+              "text": "The validation workflow is tool-chained: pyang proves syntactic validity of a module (pip install pyang; pyang --tree module.yang prints the tree of nodes), yanglint proves validity against a target model or against other modules (yanglint -s module.yang with strict mode; part of libyang — apt install libyang2-tools on Ubuntu 24.04 (package names are distro/version-specific), brew install libyang on macOS), and the Yang Catalog's yang-search frontend locates modules by keyword when you need the definition yourself. Syntactic validity means the module parses and references resolve; semantic validity means the module's constraints and references hold against the models it imports. Running all three answers 'is this module valid, and what does it define?'"
             },
             {
               "kind": "para",
@@ -2394,6 +2531,12 @@
               "title": "Prove a module parses",
               "code": "pyang --tree ietf-interfaces.yang",
               "note": "Silence means the module is syntactically valid."
+            },
+            {
+              "title": "Install the RESTCONF/NetBox clients and export lab endpoints",
+              "lang": "bash",
+              "code": "pip install pynetbox httpx\nexport DEVICE_IP=10.0.1.1 NETCONF_USER=netconfops NETCONF_PASS='<from vault>'\nexport NETBOX_URL=https://netbox.lab.example NETBOX_TOKEN='<from vault>'",
+              "note": "DEVICE_IP is the IOS XE RESTCONF endpoint (port 443 via ip http secure-server on IOS XE). The snippets read every credential from the environment - never literals."
             }
           ]
         },
@@ -2440,7 +2583,7 @@
       "id": "2.7",
       "num": "2.7",
       "title": "Create and use a role/playbook using Ansible",
-      "what": "Ansible automates infrastructure and device configuration through agentless YAML playbooks that run tasks against inventory groups over SSH, local connections, or API-based connection plugins. Roles package reusable automation into a directory structure (tasks, defaults, vars, meta, handlers, files, templates) that playbooks consume. The exam tests the mechanics that make playbooks data-driven: loops to iterate items, conditionals to skip work, variables and Jinja2 templating, and connection plugins — including httpapi for REST/JSON APIs.",
+      "what": "Mental model: an Ansible playbook is a checklist executed over inventory groups, and a role is that checklist packaged for reuse. Loops iterate, when: gates, templates render, and connection plugins choose the transport — data (inventory, group_vars, Vault) stays separate from task logic.\n\nAnsible automates infrastructure and device configuration through agentless YAML playbooks that run tasks against inventory groups over SSH, local connections, or API-based connection plugins. Roles package reusable automation into a directory structure (tasks, defaults, vars, meta, handlers, files, templates) that playbooks consume. The exam tests the mechanics that make playbooks data-driven: loops to iterate items, conditionals to skip work, variables and Jinja2 templating, and connection plugins — including httpapi for REST/JSON APIs.",
       "why": "The scenario's Ansible role is driven by NetBox-sourced variables, and the question bank pairs httpapi's purpose (question 16) with a keyword-to-behavior matrix (question 17): loop→iterate, when→skip, loop_control.label→label items, template/Jinja2→render. These are the highest-density memorization items of Domain 2.",
       "concepts": [
         {
@@ -2474,7 +2617,7 @@
         },
         {
           "term": "Connection plugins",
-          "detail": "The connection plugin decides how tasks reach the target: local (control node), ssh (remote SSH), network_cli (legacy SSH CLI for network NOS), httpapi (REST/JSON APIs used by network collection modules such as Cisco's DNA Center modules). Question 16's defining fact.",
+          "detail": "The connection plugin decides how tasks reach the target: local (control node), ssh (remote SSH), network_cli (legacy SSH CLI for network NOS), httpapi (REST/JSON APIs on NOS devices such as NX-API; note Cisco DNA Center modules do NOT use connection plugins — they use an embedded SDK manager with connection: local). Question 16's defining fact.",
           "tool": "httpapi"
         }
       ],
@@ -2502,7 +2645,7 @@
               "kind": "list",
               "items": [
                 "Tasks call modules by fully qualified collection name (ansible.builtin.template).",
-                "Handlers run once, at play end, only when notified — they never run mid-play.",
+                "Handlers run once per notification cycle at play end — also after pre_tasks/roles/post_tasks sections, and immediately on meta: flush_handlers.",
                 "meta/main.yml declares dependencies (dependencies: [{role: common}])."
               ]
             }
@@ -2769,13 +2912,27 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Roles package tasks/, defaults/, vars/, handlers/, templates/, files/, meta/; playbooks apply roles to inventory groups with invocation-time parameters.",
+                "loop iterates (loop_control.label only relabels display; loop_var renames the variable), when: gates per host and per item, until/retries/delay polls.",
+                "Precedence runs extra vars (-e) highest down to role defaults lowest; template renders .j2 files from those variables.",
+                "Connection plugins select transport (network_cli SSH CLI, httpapi REST/JSON, netconf XML RPC, local); ansible_network_os selects platform behavior — the two variables do different jobs."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Role that renders per-interface config with loop/when/label",
         "task": "Build a switch_config role (tasks + templates + defaults) that renders Cisco-shaped interface configuration for each item of an interfaces list using loop, loop_control.label, and when to skip disabled interfaces. Run it against a local inventory and verify that only enabled interfaces produce files.",
         "lang": "bash",
-        "solution": "mkdir -p roles/switch_config/{tasks,templates,defaults} inventory\nprintf '[lab_switches]\\nsw-01 ansible_connection=local\\n' > inventory/hosts.ini\ncat > roles/switch_config/defaults/main.yml <<'EOF'\ninterfaces: []\nEOF\ncat > roles/switch_config/tasks/main.yml <<'EOF'\n- name: Render interface configuration for enabled interfaces\n  ansible.builtin.template:\n    src: interface.j2\n    dest: \"configs/{{ inventory_hostname }}/{{ item.name }}.cfg\"\n  loop: \"{{ interfaces }}\"\n  loop_control:\n    label: \"{{ item.name }}\"\n  when: item.enabled\nEOF\ncat > roles/switch_config/templates/interface.j2 <<'EOF'\ninterface {{ item.name }}\n description {{ item.description }}\n{% if item.enabled %}\n no shutdown\n{% else %}\n shutdown\n{% endif %}\nEOF\ncat > site.yml <<'EOF'\n- name: Render switch interface configs\n  hosts: lab_switches\n  gather_facts: false\n  vars:\n    interfaces:\n      - { name: Ethernet1/1, description: uplink-to-core, enabled: true }\n      - { name: Ethernet1/2, description: spare, enabled: false }\n  roles:\n    - switch_config\nEOF\nansible-playbook -i inventory/hosts.ini site.yml\nfind configs -type f\ncat configs/sw-01/Ethernet1/1.cfg\ntest ! -f configs/sw-01/Ethernet1/2.cfg && echo \"disabled interface skipped\"",
+        "solution": "mkdir -p roles/switch_config/{tasks,templates,defaults} inventory\nprintf '[lab_switches]\\nsw-01 ansible_connection=local\\n' > inventory/hosts.ini\ncat > roles/switch_config/defaults/main.yml <<'EOF'\ninterfaces: []\nEOF\ncat > roles/switch_config/tasks/main.yml <<'EOF'\n- name: Ensure per-host config directories exist (template will not create them)\n  ansible.builtin.file:\n    path: \"configs/{{ inventory_hostname }}\"\n    state: directory\n\n- name: Render interface configuration for enabled interfaces\n  ansible.builtin.template:\n    src: interface.j2\n    dest: \"configs/{{ inventory_hostname }}/{{ item.name }}.cfg\"\n  loop: \"{{ interfaces }}\"\n  loop_control:\n    label: \"{{ item.name }}\"\n  when: item.enabled\nEOF\ncat > roles/switch_config/templates/interface.j2 <<'EOF'\ninterface {{ item.name }}\n description {{ item.description }}\n{% if item.enabled %}\n no shutdown\n{% else %}\n shutdown\n{% endif %}\nEOF\ncat > site.yml <<'EOF'\n- name: Render switch interface configs\n  hosts: lab_switches\n  gather_facts: false\n  vars:\n    interfaces:\n      - { name: Ethernet1/1, description: uplink-to-core, enabled: true }\n      - { name: Ethernet1/2, description: spare, enabled: false }\n  roles:\n    - switch_config\nEOF\nansible-playbook -i inventory/hosts.ini site.yml\nfind configs -type f\ncat configs/sw-01/Ethernet1/1.cfg\ntest ! -f configs/sw-01/Ethernet1/2.cfg && echo \"disabled interface skipped\"",
         "verification": "The playbook runs cleanly against the local inventory; task output shows per-iteration labels ('Ethernet1/1') from loop_control.label. Only configs/sw-01/Ethernet1/1.cfg exists — the disabled Ethernet1/2 was skipped by when — and its content contains 'no shutdown', proving loop iteration, conditional skipping, labeling, and Jinja2 rendering all worked."
       },
       "summary": "Ansible playbooks declare work over inventory groups; roles package it into tasks/defaults/vars/meta/handlers/files/templates. Loops iterate, when skips false conditions (per item inside loops), loop_control.label labels iterations, and template + Jinja2 render configuration from intent — while httpapi is the connection plugin for REST/JSON APIs and extra vars always win precedence.",
@@ -2796,7 +2953,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "Looped task — group iteration, indexed items, and a retry loop",
-              "code": "- name: Apply NTP config to every NYC device\n  ansible.builtin.nxos_config:\n    lines:\n      - \"ntp server {{ item }} priority\"\n    parents: ntp\n  loop: \"{{ groups['nyc'] }}\"\n\n- name: Show indexed iteration results\n  ansible.builtin.debug:\n    msg: \"index={{ item.0 }} host={{ item.1 }}\"\n  with_indexed_items: \"{{ groups['nyc'] }}\"\n\n- name: Retry until the device answers\n  ansible.builtin.wait_for:\n    timeout: 5\n  until: device_reachable | default(false)\n  retries: 3\n  delay: 2"
+              "code": "- name: Apply NTP config to every NYC device\n  cisco.nxos.nxos_config:\n    lines:\n      - \"ntp server {{ item }} priority\"\n    parents: ntp\n  loop: \"{{ groups['nyc'] }}\"\n\n- name: Show indexed iteration results\n  ansible.builtin.debug:\n    msg: \"index={{ item.0 }} host={{ item.1 }}\"\n  with_indexed_items: \"{{ groups['nyc'] }}\"\n\n- name: Retry until the device answers\n  ansible.builtin.wait_for:\n    timeout: 5\n  until: device_reachable | default(false)\n  retries: 3\n  delay: 2"
             }
           ]
         },
@@ -2806,7 +2963,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "when: gates a task on a boolean expression — when: ansible_os_family == 'NXOS', when: inventory_hostname in groups['nyc'], when: result.rc == 0. The condition is evaluated in Jinja2 context per host, and a false condition skips the task entirely (reported as skipped). Combined with loops, when filters which items run. The exam tests recognition of the keyword and its placement: when is a task-level key, not a block-level magic; blocks group tasks, and when inside a block applies to every task in it."
+              "text": "when: gates a task on a boolean expression — when: ansible_network_os == 'cisco.nxos.nxos', when: inventory_hostname in groups['nyc'], when: result.rc == 0. The condition is evaluated in Jinja2 context per host, and a false condition skips the task entirely (reported as skipped). Combined with loops, when filters which items run. The exam tests recognition of the keyword and its placement: when is a task-level key, not a block-level magic; blocks group tasks, and when inside a block applies to every task in it."
             },
             {
               "kind": "para",
@@ -2816,7 +2973,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "when: — host-group gating and outcome-gated follow-up",
-              "code": "- name: Probe reachability\n  ansible.builtin.ping:\n  register: probe_result\n\n- name: Configure only devices that answered\n  ansible.builtin.nxos_config:\n    lines: [\"logging 10.20.0.5\"]\n  when: probe_result is succeeded\n\n- name: Skip non-NYC hosts\n  ansible.builtin.debug:\n    msg: \"nyc-specific work\"\n  when: inventory_hostname in groups[\"nyc\"]"
+              "code": "- name: Probe reachability\n  ansible.builtin.ping:\n  register: probe_result\n\n- name: Configure only devices that answered\n  cisco.nxos.nxos_config:\n    lines: [\"logging 10.20.0.5\"]\n  when: probe_result is succeeded\n\n- name: Skip non-NYC hosts\n  ansible.builtin.debug:\n    msg: \"nyc-specific work\"\n  when: inventory_hostname in groups[\"nyc\"]"
             }
           ]
         },
@@ -2836,7 +2993,7 @@
               "kind": "code",
               "lang": "yaml",
               "caption": "Variables & templating — facts, extra vars, registered results in templates",
-              "code": "- name: Configure from facts + extra vars\n  ansible.builtin.nxos_config:\n    lines:\n      - \"ntp server {{ ntp_primary }}\"   # supplied via -e ntp_primary=10.20.0.1\n      - \"logging {{ ansible_default_ipv4.address }} severity 6\"\n\n- name: Compose host-specific config from group vars\n  ansible.builtin.template:\n    src: switch.j2\n    dest: \"/bootflash/{{ inventory_hostname }}-start.cfg\"\n  vars:\n    site: \"{{ hostvars[inventory_hostname].site }}\"\n\n- name: Read the registered result as a variable\n  ansible.builtin.debug:\n    msg: \"{{ probe_result.changed }}\""
+              "code": "- name: Configure from facts + extra vars\n  cisco.nxos.nxos_config:\n    lines:\n      - \"ntp server {{ ntp_primary }}\"   # supplied via -e ntp_primary=10.20.0.1\n      - \"logging {{ ansible_default_ipv4.address }} severity 6\"\n\n- name: Compose host-specific config from group vars\n  ansible.builtin.template:\n    src: switch.j2\n    dest: \"/bootflash/{{ inventory_hostname }}-start.cfg\"\n  vars:\n    site: \"{{ hostvars[inventory_hostname].site }}\"\n\n- name: Read the registered result as a variable\n  ansible.builtin.debug:\n    msg: \"{{ probe_result.changed }}\""
             }
           ]
         },
@@ -2855,14 +3012,14 @@
             {
               "kind": "code",
               "lang": "ini",
-              "caption": "ansible.cfg — required collections for the connection plugins",
-              "code": "# ansible.cfg\n[defaults]\ncollections = ansible.netcommon, cisco.nxos"
+              "caption": "ansible.cfg — where Ansible searches for collections",
+              "code": "# ansible.cfg — collections are FOUND via collections_path (a search path);\n# they are DECLARED/installed via requirements.yml + ansible-galaxy.\n[defaults]\ncollections_path = ~/.ansible/collections:/usr/share/ansible/collections"
             },
             {
               "kind": "code",
               "lang": "yaml",
               "caption": "Connection plugins in play — network_cli, httpapi, netconf",
-              "code": "- name: CLI over SSH (network_cli)\n  ansible.builtin.nxos_config:\n    lines: [\"no shutdown\"]\n  connection: network_cli\n  ansible_network_os: nxos\n\n- name: JSON API over HTTP (httpapi)\n  ansible.builtin.nxos_l2_interface:   # httpapi-based module\n    name: Ethernet1/1\n    mode: trunk\n  connection: httpapi\n  ansible_network_os: nxos\n\n- name: XML RPC over SSH/TLS (netconf)\n  ansible.builtin.nxos_config:\n    lines: [\"ntp server 10.20.0.1\"]\n  connection: netconf"
+              "code": "# Connection settings are TASK-LEVEL attributes (connection:) plus host vars\n# (ansible_network_os lives in inventory/group_vars, NOT as a bare task key):\n- name: CLI over SSH (network_cli)\n  cisco.nxos.nxos_config:\n    lines: [\"no shutdown\"]\n  vars:\n    ansible_connection: ansible.netcommon.network_cli\n    ansible_network_os: cisco.nxos.nxos\n\n- name: JSON API over HTTP (httpapi) — module matches the transport\n  cisco.nxos.nxos_l2_interfaces:\n    config:\n      - name: Ethernet1/1\n        mode: trunk\n    state: merged\n  vars:\n    ansible_connection: ansible.netcommon.httpapi\n    ansible_network_os: cisco.nxos.nxos\n\n- name: XML RPC over SSH/TLS (netconf)\n  cisco.nxos.nxos_config:\n    lines: [\"ntp server 10.20.0.1\"]\n  vars:\n    ansible_connection: ansible.netcommon.netconf\n    ansible_network_os: cisco.nxos.nxos"
             },
             {
               "kind": "details",
@@ -2928,7 +3085,7 @@
               "note": "Provides the httpapi and netconf connection plugins."
             },
             {
-              "title": "Optionally install the NX-OS collection",
+              "title": "Install (required by the NX-OS examples) the NX-OS collection",
               "code": "ansible-galaxy collection install cisco.nxos"
             },
             {
@@ -2943,7 +3100,7 @@
       "id": "2.8",
       "num": "2.8",
       "title": "Use Terraform to manage infrastructure",
-      "what": "Terraform (and its community fork OpenTofu) manages infrastructure declaratively: HCL config declares desired resources, providers implement the APIs, a resource graph orders dependencies, and plan/apply reconcile reality against the declaration while a state file maps configuration to real infrastructure. The exam tests the mechanics that make this work: count and for_each for multiple instances, data sources for reading existing state, variables, lifecycle/provisioners, and state management — plus the OpenTofu licensing history.",
+      "what": "Mental model: Terraform declares the end state and keeps a state file recording what it believes exists; plan diffs the two, apply closes the gap. count gives positional instances that shift when items move, for_each gives stable keyed instances that survive reordering.\n\nTerraform (and its community fork OpenTofu) manages infrastructure declaratively: HCL config declares desired resources, providers implement the APIs, a resource graph orders dependencies, and plan/apply reconcile reality against the declaration while a state file maps configuration to real infrastructure. The exam tests the mechanics that make this work: count and for_each for multiple instances, data sources for reading existing state, variables, lifecycle/provisioners, and state management — plus the OpenTofu licensing history.",
       "why": "Domain 2's largest single tool topic (2.8.a–f, six lettered subtopics) with three question-bank items: the OpenTofu fork/license facts (Q18), a resource/data/count-for_each/state matrix (Q19), and a true/false statement set about instantiation, data reads, and state files versus manual SSH (Q24). The scenario's Terraform pipelines depend on all of it.",
       "concepts": [
         {
@@ -2963,7 +3120,7 @@
         },
         {
           "term": "Variables and outputs",
-          "detail": "variable blocks declare inputs with type, default, and validation; tfvars files and TF_VAR_* environment variables supply values; outputs expose results. sensitive = true hides values in plan output.",
+          "detail": "variable blocks declare inputs with type, default, and validation; tfvars files and TF_VAR_* environment variables supply values; outputs expose results. sensitive = true hides values in CLI plan/apply display (not in state/plan files or terraform output).",
           "tool": "variable / output"
         },
         {
@@ -2985,6 +3142,10 @@
           "term": "OpenTofu",
           "detail": "After HashiCorp moved Terraform from MPL 2.0 to the Business Source License (BSL) in 2023, the community forked it as OpenTofu — governed by the Linux Foundation under MPL 2.0. It is a drop-in replacement: same HCL semantics and state file format.",
           "tool": "OpenTofu"
+        },
+        {
+          "term": "HCL basics (60-second primer)",
+          "detail": "Terraform/OpenTofu config is HCL: blocks like resource \"type\" \"name\" { ... } with attributes; references look like aws_instance.web.id; [0] indexes count instances, [\"key\"] indexes for_each instances; ${...} interpolates a value into a string."
         }
       ],
       "sections": [
@@ -3090,7 +3251,7 @@
               "kind": "list",
               "items": [
                 "variable blocks carry type/default/description/validation; supply values via *.tfvars, TF_VAR_* env vars, or CLI -var.",
-                "sensitive = true redacts values in plan output and logs.",
+                "sensitive = true redacts values in CLI plan/apply display (values still persist in plaintext state/plan files, and terraform output can print them).",
                 "Outputs expose computed values for other configs and humans."
               ]
             }
@@ -3224,6 +3385,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Workflow is init, validate/fmt, plan (review the diff), apply — plan without init fails, and refresh is now plan -refresh-only.",
+                "count indexes positionally (reordering shifts and recreates); for_each keys by stable string (survives reordering) — prefer for_each for named membership.",
+                "Variable precedence low-to-high: default, TF_VAR_* env, terraform.tfvars, *.auto.tfvars, then -var/-var-file flags. sensitive=true redacts output but does not encrypt state.",
+                "data blocks read existing infrastructure without owning it; import/moved blocks adopt or rename without recreation; OpenTofu is the MPL-2.0 fork with identical HCL addressing."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
@@ -3233,7 +3408,7 @@
         "solution": "mkdir -p tofu-lab && cd tofu-lab\n\ncat > main.tf <<'EOF'\nterraform {\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.4\"\n    }\n  }\n}\n\nvariable \"sites\" {\n  type    = map(string)\n  default = {\n    nyc = \"10.0.1.0/24\"\n    sfo = \"10.0.2.0/24\"\n  }\n}\n\nresource \"local_file\" \"site_plan\" {\n  for_each = var.sites\n  content  = \"site=${each.key} subnet=${each.value}\\n\"\n  filename = \"${path.module}/plans/${each.key}.txt\"\n}\n\noutput \"files\" {\n  value = [for f in local_file.site_plan : f.filename]\n}\nEOF\n\ntofu init || terraform init     # OpenTofu or Terraform — drop-in compatible\ntofu validate || terraform validate\ntofu plan -out plan.tfplan || terraform plan -out plan.tfplan\ntofu apply plan.tfplan || terraform apply plan.tfplan\n\ntofu state list || terraform state list\ncat plans/nyc.txt plans/sfo.txt",
         "verification": "validate passes; the plan shows two adds addressed by key — local_file.site_plan[\"nyc\"] and local_file.site_plan[\"sfo\"] — not by index. After apply, state list shows both keyed addresses and the file contents match the variable's map values, proving for_each keyed instantiation and state tracking worked."
       },
-      "summary": "Terraform/OpenTofu reconcile HCL declarations against reality through providers, a dependency graph, plan/apply, and a state file that maps config addresses to real resources. count gives positional instances while for_each gives stable keyed ones; data sources read existing state without managing it; and OpenTofu exists as the Linux Foundation MPL 2.0 fork created after HashiCorp's BSL move.",
+      "summary": "Terraform/OpenTofu reconcile HCL declarations against reality through providers, a dependency graph, plan/apply, and a state file that maps config addresses to real resources. count gives positional instances while for_each gives stable keyed ones; data sources read existing state without managing it (reads may defer to apply when arguments depend on managed resources); and OpenTofu exists as the Linux Foundation MPL 2.0 fork created after HashiCorp's BSL move.",
       "subtopics": [
         {
           "id": "2.8.a",
@@ -3241,7 +3416,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Terraform and OpenTofu repeat resources with count or for_each: count = length(var.devices) builds that many instances indexed by number; for_each = toset(var.device_names) builds a map keyed by name. Each instance is a separate state entry — terraform.aws_instance.this[0], tofu.opentofu_resource.this[\"nyc-sw-01\"] — and expressions address them with count.index or each.key/each.value. The exam tests the count-vs-for_each distinction: count keys by index and is order-sensitive (inserting a device shifts every index and forces recreation); for_each keys by name and survives reordering."
+              "text": "Terraform and OpenTofu repeat resources with count or for_each: count = length(var.devices) builds that many instances indexed by number; for_each = toset(var.device_names) builds a map keyed by name. Each instance is a separate state entry — aws_instance.this[0], aws_instance.this[\"nyc-sw-01\"]  (OpenTofu uses the same resource-type addressing as Terraform) — and expressions address them with count.index or each.key/each.value. The exam tests the count-vs-for_each distinction: count keys by index and is order-sensitive (inserting a device shifts every index and forces recreation); for_each keys by name and survives reordering."
             },
             {
               "kind": "para",
@@ -3251,7 +3426,7 @@
               "kind": "code",
               "lang": "hcl",
               "caption": "count and for_each — index-keyed vs name-keyed iteration",
-              "code": "variable \"device_names\" {\n  type    = set(string)\n  default = [\"nyc-sw-01\", \"nyc-sw-02\"]\n}\n\n# index-keyed iteration — order-sensitive\nresource \"local_file\" \"device\" {\n  count    = 2\n  content  = \"device ${count.index}\"\n  filename = \"${path.module}/device-${count.index}.cfg\"\n}\n\n# name-keyed iteration — stable across reordering\nresource \"local_file\" \"named_device\" {\n  for_each = var.device_names\n  content  = \"device ${each.key}\"\n  filename = \"${path.module}/device-${each.key}.cfg\"\n}\n\n# dynamic block expansion inside a resource\nresource \"local_file\" \"interfaces\" {\n  filename = \"${path.module}/interfaces.cfg\"\n  content = join(\"\\n\", [\n    for iface, desc in { \"eth0\" = \"uplink\", \"eth1\" = \"peer\" } : \"${iface} ${desc}\"\n  ])\n}"
+              "code": "variable \"device_names\" {\n  type    = set(string)\n  default = [\"nyc-sw-01\", \"nyc-sw-02\"]\n}\n\n# index-keyed iteration — order-sensitive\nresource \"local_file\" \"device\" {\n  count    = 2\n  content  = \"device ${count.index}\"\n  filename = \"${path.module}/device-${count.index}.cfg\"\n}\n\n# name-keyed iteration — stable across reordering\nresource \"local_file\" \"named_device\" {\n  for_each = var.device_names\n  content  = \"device ${each.key}\"\n  filename = \"${path.module}/device-${each.key}.cfg\"\n}\n\n# (a for expression — NOT a dynamic block; a real dynamic block looks like:)\nresource \"local_file\" \"interfaces\" {\n  filename = \"${path.module}/interfaces.cfg\"\n  content = join(\"\\n\", [\n    for iface, desc in { \"eth0\" = \"uplink\", \"eth1\" = \"peer\" } : \"${iface} ${desc}\"\n  ])\n}\n\n# A REAL dynamic block: repeat a nested block per element of a list\nresource \"aws_security_group\" \"web\" {\n  dynamic \"ingress\" {\n    for_each = var.allowed_ports\n    content {\n      from_port   = ingress.value\n      to_port     = ingress.value\n      protocol    = \"tcp\"\n      cidr_blocks = [\"0.0.0.0/0\"]\n    }\n  }\n}"
             }
           ]
         },
@@ -3281,7 +3456,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Variables are declared input values with types: variable \"device_count\" { type = number, default = 2 }. Sources are layered — .tf variables, *.auto.tfvars, -var-file flags, TF_VAR_ environment variables, and CLI -var — with later sources overriding earlier ones. Outputs export computed values for other modules or humans: output \"device_ids\" { value = [for d in local_file.device: d.filename] }. The exam tests the layering question: which value wins when a CLI -var and an auto.tfvars both define the same variable (CLI wins)."
+              "text": "Variables are declared input values with types: variable \"device_count\" { type = number, default = 2 }. Sources are layered, lowest to highest precedence: variable default < TF_VAR_* environment variables < terraform.tfvars < *.auto.tfvars < -var/-var-file flags (later CLI flags win among themselves). Outputs export computed values for other modules or humans: output \"device_ids\" { value = [for d in local_file.device: d.filename] }. The exam tests the layering question: which value wins when a CLI -var and an auto.tfvars both define the same variable (CLI wins)."
             },
             {
               "kind": "para",
@@ -3351,7 +3526,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "State operations — refresh, move, untrack, backend migration",
-              "code": "# sync state against real infrastructure (surface drift before planning)\nterraform refresh\n\n# rename a resource's address without recreating it\nterraform state mv aws_instance.demo aws_instance.web\n\n# stop managing a resource (the real resource stays alive)\nterraform state rm aws_eip_association.demo\n\n# move state between backends (local file -> remote)\nterraform state push terraform.tfstate\n\n# lock semantics: backend-enforced when using a locking backend;\n# plain local files rely on filesystem locking — shared remote state needs\n# a backend with locks (S3+DynamoDB lock, Terraform Cloud, Vault)"
+              "code": "# surface drift without changing anything (terraform refresh is deprecated):\nterraform plan -refresh-only\n\n# rename a resource's address in CONFIG + state together (preferred over state mv,\n# which strands the state entry on an address config no longer declares):\nmoved {\n  from = aws_instance.demo\n  to   = aws_instance.web\n}\n\n# stop managing a resource (the real resource stays alive)\nterraform state rm aws_eip_association.demo\n\n# move state between backends (local file -> remote)\nterraform state push terraform.tfstate\n\n# lock semantics: backend-enforced when using a locking backend;\n# plain local files rely on filesystem locking — shared remote state needs\n# a backend with locks (S3+DynamoDB lock, Terraform Cloud, Vault)"
             }
           ]
         }
@@ -3400,7 +3575,7 @@
       "id": "2.9",
       "num": "2.9",
       "title": "Create, modify & troubleshoot Cisco Network as Code (NaC) for ACI & SD-WAN (NEW)",
-      "what": "Cisco Network as Code (NaC, the NetAsCode project) describes network intent as structured YAML data models plus Jinja2 templates, validates that data model with the nac-validate tool, and deploys it through Terraform modules/providers to platforms such as ACI (APIC) and Catalyst SD-WAN (vManage). The data model is the source of truth; Terraform maps it to platform objects and computes the deployment delta. v1.2 of the exam replaces NSO with NaC, and NaC ACI 1.2.0 / NaC Catalyst SD-WAN 1.4.0 are the exam's equipment versions.",
+      "what": "Mental model: Network as Code is a pipeline with a strict order — write intent as YAML data models, validate them with nac-validate, let Terraform modules map them to the platform, then deploy. The data directory is the source of truth; the .tf files are just wiring.\n\nCisco Network as Code (NaC, the NetAsCode project) describes network intent as structured YAML data models plus Jinja2 templates, validates that data model with the nac-validate tool, and deploys it through Terraform modules/providers to platforms such as ACI (APIC) and Catalyst SD-WAN (vManage). The data model is the source of truth; Terraform maps it to platform objects and computes the deployment delta. v1.2 of the exam replaces NSO with NaC, and NaC ACI 1.2.0 / NaC Catalyst SD-WAN 1.4.0 are the exam's equipment versions.",
       "why": "2.9 is NEW in v1.2 and carries three question-bank items: NaC replacing NSO (Q20), NaC facts (Q21), and the workflow order — define data → nac-validate → map to Terraform → deploy (Q22). The scenario's NaC ACI validation gate is exactly this pipeline.",
       "concepts": [
         {
@@ -3523,7 +3698,7 @@
               "kind": "code",
               "lang": "hcl",
               "caption": "main.tf — provider + module wiring (verified structure)",
-              "code": "terraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\n\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\n\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n\n  yaml_directories = [\"data\"]\n\n  manage_tenants            = true\n  manage_fabric_policies    = true\n  manage_node_policies      = true\n}"
+              "code": "terraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\n\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\n\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"1.2.0\"\n\n  yaml_directories = [\"data\"]\n\n  manage_tenants            = true\n  manage_fabric_policies    = true\n  manage_node_policies      = true\n}"
             }
           ]
         },
@@ -3605,14 +3780,28 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Order is mandatory: define YAML data models (instances plus defaults.nac.yaml), run nac-validate, map via NetAsCode Terraform modules, then deploy.",
+                "Module inputs are yaml_directories/yaml_files plus manage_* flags (exam versions: NaC ACI 1.2.0, NaC Catalyst SD-WAN 1.4.0) — there are no tenants/switches input variables.",
+                "nac-validate validates YAML data files (positional paths), with -s for a schema FILE and -r for rule DIRECTORIES; exit 0 pass, 1 semantic, 2 syntactic, 3 config.",
+                "The same data-model pattern covers apic: (ACI) and sdwan: (Catalyst SD-WAN) top-level keys; v1.2 replaced NSO with NaC."
+              ]
+            }
+          ]
         }
       ],
       "lab": {
         "title": "Scaffold a NaC ACI project and run the validation gate",
         "task": "Create a NaC ACI project: a tenant data model (verified apic: shape), a defaults file, variables.tf, and main.tf wiring the CiscoDevNet/aci provider to netascode's module. Install nac-validate, run it against data/, then initialize Terraform.",
         "lang": "bash",
-        "solution": "mkdir -p nac-aci/data && cd nac-aci\ncat > data/tenant_prod.nac.yaml <<'EOF'\napic:\n  tenants:\n    - name: prod\n      vrfs:\n        - name: prod.prod-vrf\n      bridge_domains:\n        - name: 10.1.100.0_24\n          vrf: prod.prod-vrf\n          subnets:\n            - ip: 10.1.100.1/24\nEOF\nprintf 'variable \"aci_username\" { type = string }\\nvariable \"aci_password\" { type = string, sensitive = true }\\nvariable \"aci_url\" { type = string }\\n' > variables.tf\ncat > data/defaults.nac.yaml <<'EOF'\ndefaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\\\g<id>\"\nEOF\ncat > main.tf <<'EOF'\nterraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n  yaml_directories = [\"data\"]\n  manage_tenants = true\n}\nEOF\npip install nac-validate && nac-validate ./data/ --non-strict\nterraform init",
-        "verification": "nac-validate exits cleanly (no error output) — the data model passes the schema gate. terraform init downloads the netascode/nac-aci module and CiscoDevNet/aci provider and writes the lock file. With a reachable APIC (e.g., a DevNet sandbox reservation), terraform plan then enumerates the tenant's bridge domain and EPG resources to be created — the full define → validate → map → deploy pipeline."
+        "solution": "mkdir -p nac-aci/data && cd nac-aci\ncat > data/tenant_prod.nac.yaml <<'EOF'\napic:\n  tenants:\n    - name: prod\n      vrfs:\n        - name: prod.prod-vrf\n      bridge_domains:\n        - name: 10.1.100.0_24\n          vrf: prod.prod-vrf\n          subnets:\n            - ip: 10.1.100.1/24\nEOF\nprintf 'variable \"aci_username\" { type = string }\\nvariable \"aci_password\" { type = string, sensitive = true }\\nvariable \"aci_url\" { type = string }\\n' > variables.tf\ncat > data/defaults.nac.yaml <<'EOF'\ndefaults:\n  apic:\n    fabric_policies:\n      leaf_switch_profile_name: \"leaf-\\\\g<id>\"\nEOF\ncat > main.tf <<'EOF'\nterraform {\n  required_providers {\n    aci = { source = \"CiscoDevNet/aci\" }\n  }\n}\nprovider \"aci\" {\n  username = var.aci_username\n  password = var.aci_password\n  url      = var.aci_url\n}\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"1.2.0\"\n  yaml_directories = [\"data\"]\n  manage_tenants = true\n}\nEOF\npip install nac-validate && nac-validate ./data/ --non-strict\nterraform init",
+        "verification": "nac-validate exits cleanly (no error output) — the data model passes the schema gate. terraform init downloads the netascode/nac-aci module and CiscoDevNet/aci provider and writes the lock file. With a reachable APIC (e.g., a DevNet sandbox reservation), terraform plan then enumerates the tenant/VRF/bridge-domain resources present in the data model (add EPGs/APPs to the YAML to plan them) — the full define → validate → map → deploy pipeline."
       },
       "summary": "NaC turns network intent into structured YAML data models that nac-validate checks before Terraform modules map them to ACI (APIC) or Catalyst SD-WAN (vManage) API objects — define data, validate, map, deploy, in that order. v1.2 replaced NSO with NaC (ACI 1.2.0 / SD-WAN 1.4.0), and the data/ directory is the source of truth that main.tf wires into Terraform.",
       "subtopics": [
@@ -3622,17 +3811,17 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Terraform modules instantiate models with defaults: a module block declares a source and variables with defaults, so calling the module without overrides instantiates the model's default shape. Default files carry the values — variables.tf defaults, terraform.tfvars for environment-specific overrides, and module-level defaults inside the module's variable declarations. The exam tests the file vocabulary: which file supplies which values, and what happens when no override exists (the module's declared default applies)."
+              "text": "Terraform modules instantiate models with defaults: a module block declares a source and variables with defaults, so with no yaml_directories and every manage_* flag false (the defaults) the module instantiates nothing — data files plus manage flags are required. Defaults come from data/defaults.nac.yaml (root key defaults:), which overrides the module's embedded defaults — variables.tf only declares inputs for environment-specific overrides, and module-level defaults inside the module's variable declarations. The exam tests the file vocabulary: which file supplies which values, and what happens when no override exists (the module's declared default applies)."
             },
             {
               "kind": "para",
-              "text": "The netascode modules (nac-aci, nac-nxos, ...) instantiate models this way: a module call with no explicit tenants/switches variables gets the module's default fabric shape, and overrides reshape the instance. Default files are environment-scoped — a fabric built for Acme Lab's topology differs from production only through the tfvars/override layer, which is why the module itself stays unchanged. The distractor is 'defaults must be edited inside the module source' — overrides belong in the caller's files."
+              "text": "The netascode modules (nac-aci, nac-nxos, ...) instantiate models this way: a module call with no explicit tenants/switches variables gets module defaults only where manage_* flags enable that section (all default false; there are no tenants/switches inputs), and overrides reshape the instance. Default files are environment-scoped — a fabric built for Acme Lab's topology differs from production only through the tfvars/override layer, which is why the module itself stays unchanged. The distractor is 'defaults must be edited inside the module source' — overrides belong in the caller's files."
             },
             {
               "kind": "code",
               "lang": "hcl",
-              "caption": "Module instantiation — defaults vs override files",
-              "code": "# main.tf — instantiate the netascode ACI model\nmodule \"aci_fabric\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n\n  tenants     = var.tenants      # default: module-declared shape\n  switches    = var.switches\n}\n\n# variables.tf — declared defaults inside the module\nvariable \"tenant_count\" {\n  type    = number\n  default = 3\n}\n\n# terraform.tfvars — caller-side override file (environment-specific)\ntenant_count = 5"
+              "caption": "Module instantiation — yaml_directories + manage flags (ACI and SD-WAN)",
+              "code": "# main.tf — instantiate the netascode ACI module (real inputs: yaml_directories + manage_* flags)\nmodule \"aci\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"1.2.0\"   # exam-equipment version: Cisco NaC ACI 1.2.0\n\n  yaml_directories = [\"data\"]   # data/*.nac.yaml instances + data/defaults.nac.yaml\n\n  manage_tenants            = true\n  manage_fabric_policies    = false\n  manage_node_policies      = false\n  manage_access_policies    = false\n  manage_interface_policies = false\n  manage_pod_policies       = false\n}\n# Data lives in YAML files under data/ (2.9.a) — there are no tenants/switches\n# module inputs and no tfvars-driven instance counts.\n\n# data/sdwan_prod.nac.yaml — Catalyst SD-WAN intent (same data-model pattern as ACI)\nsdwan:\n  system:\n    site_id: 100\n    organization_name: acme-prod\n  devices:\n    - hostname: nyc-edge-1\n      personality: vedge\n      site_id: 100\n      management_ip: 10.0.100.2\n\n# main.tf (SD-WAN side) — NetAsCode SD-WAN module\nmodule \"sdwan\" {\n  source  = \"netascode/nac-sdwan/sdwan\"\n  version = \"1.4.0\"   # exam-equipment version (NaC Catalyst SD-WAN 1.4.0)\n  yaml_directories = [\"data\"]\n  manage_system  = true\n  manage_devices = true\n}"
             }
           ]
         },
@@ -3642,7 +3831,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "nac-validate checks Terraform/OpenTofu code for correctness classes: syntax errors (unparseable HCL), semantic violations (referenced variables that don't exist, module inputs with wrong types, forbidden patterns from custom rules). It reports violations with severities (HIGH/MEDIUM/LOW) and exit codes: 0 pass, 1 semantic fail, 2 syntax fail, 3 config error. Rules come from schema files (-s) and rule files (-r); --non-strict relaxes severity thresholds; --format json emits machine-readable output for CI. The exam tests the two validation classes — syntactic (does it parse) vs semantic (does it make sense) — and which exit code maps to which failure."
+              "text": "nac-validate validates YAML data-model files (and .tftpl templates): the syntactic stage parses YAML and checks it against a Yamale schema per file; the semantic stage runs Python rules over the merged model (cross-references, types, business rules) — it does not validate .tf/HCL code. It reports violations with severities (HIGH/MEDIUM/LOW) and exit codes: 0 pass, 1 semantic fail, 2 syntax fail, 3 config error. Rules come from schema files (-s) and rule files (-r); --non-strict relaxes severity thresholds; --format json emits machine-readable output for CI. The exam tests the two validation classes — syntactic (does it parse) vs semantic (does it make sense) — and which exit code maps to which failure."
             },
             {
               "kind": "para",
@@ -3652,7 +3841,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "nac-validate in CI — schema + rules, JSON output, severity gate",
-              "code": "# install (official method: PyPI)\npip install nac-validate\n\n# run against a directory of .tf code\nnac-validate --format json --fail-on MEDIUM ./infra/\n\n# exit codes: 0 pass | 1 semantic fail | 2 syntax fail | 3 config error\necho \"exit=$?\"\n\n# relax strictness / supply custom rule sets\nnac-validate --non-strict -s schema.json -r rules.json ./infra/"
+              "code": "# install (official method: PyPI)\npip install nac-validate\n\n# validate the YAML DATA MODEL (not .tf code): positional paths, recursive search\nnac-validate --format json --fail-on MEDIUM ./data/\n\n# exit codes: 0 pass | 1 semantic fail | 2 syntax fail | 3 config/other fail\necho \"exit=$?\"\n\n# custom schema FILE (-s) and rule DIRECTORIES (-r, repeatable); --non-strict\n# relaxes schema strictness (unexpected keys accepted):\nnac-validate --non-strict -s schema.yaml -r rules/ ./data/"
             },
             {
               "kind": "details",
@@ -3719,7 +3908,7 @@
             {
               "title": "Reference the modules from a registry or source",
               "lang": "hcl",
-              "code": "module \"aci_fabric\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"2.1.0\"\n}",
+              "code": "module \"aci_fabric\" {\n  source  = \"netascode/nac-aci/aci\"\n  version = \"1.2.0\"\n}",
               "note": "Org projects: nac-validate, nac-cli, nac-test, nac-artifacts, nac-yaml on PyPI/netascode.cisco.com."
             },
             {

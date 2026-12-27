@@ -8,6 +8,8 @@ Create Docker images (including multi-stage Dockerfiles), package and deploy wit
 
 ## Topic 4.1 — Create a Docker image (including Multi-stage Dockerfile)
 
+Mental model: a Dockerfile is a layered recipe executed top to bottom, and the final instructions (ENTRYPOINT/CMD) are a runtime contract. Exec form puts your app at PID 1 receiving signals directly; shell form wraps it in a shell that swallows them. Multi-stage builds keep compilers and caches out of the running image.
+
 A Dockerfile is a declarative, layered recipe for a container image: an ordered list of instructions (FROM, RUN, COPY, WORKDIR, ENV, ARG, ENTRYPOINT, CMD, VOLUME) that the daemon executes top-to-bottom to produce filesystem layers plus a runtime contract. v1.2 targets the instructions behind each lettered subtopic — 4.1.a RUN through 4.1.f VOLUME — and multi-stage Dockerfiles that keep build tooling out of the final image. Expect both recognition items (instruction-to-purpose matching) and hands-on authorship tasks.
 
 *Why it matters:* Module 1 items are single-choice (how to shrink an image), multiple-answer (Dockerfile facts), drag-and-drop match (instruction to purpose), and matrix (need to instruction); Module 2 tasks are hands-on multi-stage Dockerfile construction with build/run/inspect verification. Every lettered subtopic 4.1.a-f is potential answer-key material.
@@ -15,13 +17,14 @@ A Dockerfile is a declarative, layered recipe for a container image: an ordered 
 ### Key concepts
 
 - **4.1.a RUN - commands during image builds** — RUN executes a command in a new image layer during the build — install packages, compile code, fetch artifacts — and commits the result into that layer. Unlike CMD it runs at build time, not container start; chain related commands with && in one RUN so temporary files never persist in a later layer, and supply build-time values with ARG. *(tool: dockerfile)*
-- **Layer caching** — Each RUN/COPY layer is cached keyed on the instruction text and the contents of the files it consumes; when one layer changes, every later layer is rebuilt. Ordering instructions by change frequency — base image and dependency installs first, application code last — keeps rebuilds fast. *(tool: dockerfile)*
+- **Layer caching** — Each RUN/COPY layer is cached keyed on the parent layer plus the instruction text and referenced ARG/ENV inputs (plain RUN does not hash files it reads inside the container; COPY layers are content-hashed, and RUN --mount=type=bind is the exception); when one layer changes, every later layer is rebuilt. Ordering instructions by change frequency — base image and dependency installs first, application code last — keeps rebuilds fast. *(tool: dockerfile)*
 - **4.1.b ENTRYPOINT / CMD - entry point and initial commands** — ENTRYPOINT fixes the image's main executable; CMD supplies its default arguments and is replaced entirely by arguments passed to docker run. With an exec-form ENTRYPOINT, run arguments are appended to the entry point instead of replacing it; exec form also makes the app PID 1 so it receives SIGTERM directly for graceful shutdown. *(tool: dockerfile)*
-- **4.1.c WORKDIR - working directories** — WORKDIR sets the working directory for every following instruction (RUN, CMD, COPY) and creates the directory if it does not exist. It replaces the anti-pattern of using RUN cd to change directories, which affects only that single RUN — the next instruction starts back in the image default. *(tool: dockerfile)*
+- **4.1.c WORKDIR - working directories** — WORKDIR sets the working directory for every following instruction (RUN, CMD, COPY) and creates the directory if it does not exist. It replaces the anti-pattern of using RUN cd to change directories, which affects only that single RUN — the next instruction returns to the WORKDIR currently in effect (not "/"). *(tool: dockerfile)*
 - **4.1.d ENV - environment variables that control the application** — ENV bakes environment variables into the image so both build instructions and the running container see them — the standard way to configure an app (APP_ENV, DB_HOST, LISTEN_PORT). ARG is build-time only: it exists for the build's use and never appears in the running container unless promoted into an ENV. *(tool: dockerfile)*
-- **4.1.e .dockerignore - the Docker ignore file** — A .dockerignore file in the build-context root excludes files and directories from the context sent to the daemon, using the same pattern syntax as .gitignore. Its effects are on context size, upload time, cache stability, and accidental COPY bloat — it removes paths from the context; it never adds anything to the image. *(tool: dockerfile)*
+- **4.1.e .dockerignore - the Docker ignore file** — A .dockerignore file in the build-context root excludes files and directories from the context sent to the daemon, using the rooted pattern syntax (like .gitignore, but anchored at the context root). Its effects are on context size, upload time, cache stability, and accidental COPY bloat — it removes paths from the context; it never adds anything to the image. *(tool: dockerfile)*
 - **4.1.f VOLUME - instruction vs bind mounts vs named volumes** — The VOLUME instruction declares a mount point; at container start Docker creates an anonymous volume for it, persisting data outside the writable layer but with no stable name. Named volumes (-v name:/path) and bind mounts (-v /host/path:/path) give explicit, reusable, host-visible storage instead. *(tool: dockerfile)*
 - **Multi-stage builds** — A multi-stage Dockerfile names each FROM stage with AS (for example, FROM python:3.12-slim AS builder); build stages may carry compilers and package managers while the final stage copies only the artifacts it needs with COPY --from=builder. Build tooling, caches, and sources never enter the runtime image — the canonical answer to image-size problems. *(tool: dockerfile)*
+- **Image vs container, PID 1 and exec (60-second primer)** — An IMAGE is a read-only layered template; a CONTAINER is a running instance (its own writable layer + PID 1 process). Exec-form ENTRYPOINT ["python"] makes python PID 1 so it receives SIGTERM directly; shell form wraps it in /bin/sh -c (sh becomes PID 1 and signals are trapped). The shell `exec` idiom replaces the shell with the app for the same reason.
 
 ### Installation & setup — Docker Engine
 
@@ -78,6 +81,28 @@ sudo docker run hello-world
 
 *docker version confirms the client and daemon are talking and prints API/build info; hello-world proves pull-and-run end-to-end. To run docker without sudo, add your user to the docker group (docs.docker.com/engine/install/linux-postinstall).*
 
+6. **Add Docker apt repository + install (full stanza)**
+
+```bash
+sudo apt-get remove docker.io docker-doc docker-compose podman-docker containerd runc 2>/dev/null || true
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+7. **Run docker without sudo (group step — REQUIRED for every later lab)**
+
+```bash
+sudo usermod -aG docker $USER
+# then LOG OUT and back in (or: newgrp docker) so the group takes effect
+docker run hello-world   # must work WITHOUT sudo from here on
+```
+
 
 ### Core mechanics: instructions, layers, caching, and the build context
 
@@ -113,8 +138,8 @@ ENTRYPOINT and CMD are the image's runtime contract (4.1.b). Run arguments passe
 |---|---|---|---|
 | RUN | build | no | execute a command in a new layer (4.1.a) |
 | CMD | runtime | yes — replaced entirely by run arguments | supply default flags/args (4.1.b) |
-| ENTRYPOINT | runtime | no (exec form); shell-form args are appended to the shell string | set the image's main command (4.1.b) |
-| WORKDIR | build + runtime | no | set the working directory for subsequent instructions (4.1.c) |
+| ENTRYPOINT | runtime | only via --entrypoint; with exec form, run args APPEND to ENTRYPOINT; shell form IGNORES run args and CMD entirely | set the image's main command (4.1.b) |
+| WORKDIR | build + runtime | yes — with docker run -w/--workdir | set the working directory for subsequent instructions (4.1.c) |
 | ENV | build + runtime | can be overridden with -e | set environment variables that control the application (4.1.d) |
 | VOLUME | runtime | no | create mount points for external storage (4.1.f) |
 *Exec form vs shell form* (dockerfile)
@@ -127,7 +152,7 @@ CMD ["app:api"]
 # shell form: /bin/sh -c wrapper — PID 1 is the shell, the app gets no signals
 # ENTRYPOINT gunicorn --bind 0.0.0.0:8080 app:api   # anti-pattern
 ```
-WORKDIR semantics (4.1.c): WORKDIR /app is persistent state for every following instruction — COPY, RUN, and CMD all execute there. RUN cd affects only that single RUN; the next instruction returns to the image default, which is why absolute WORKDIR paths are the expected answer and RUN cd is always flagged as an anti-pattern.
+WORKDIR semantics (4.1.c): WORKDIR /app is persistent state for every following instruction — COPY, RUN, and CMD all execute there. RUN cd affects only that single RUN; the next instruction returns to the WORKDIR currently in effect, which is why absolute WORKDIR paths are the expected answer and RUN cd is always flagged as an anti-pattern.
 *WORKDIR persists; cd does not* (dockerfile)
 
 ```dockerfile
@@ -139,7 +164,7 @@ RUN cd /build && echo done  # anti-pattern: the cd does not persist
 
 ### Step-by-step: multi-stage build workflow
 
-A multi-stage Dockerfile chains two or more FROM statements, each named with AS. Build stages may carry compilers and package managers; the final stage contains only what the container needs at runtime. Acme's bloated production image — build tools shipped to prod — is the textbook trigger for this pattern.
+A multi-stage Dockerfile chains two or more FROM statements, each optionally named with AS (unnamed stages are referenced by index from 0). Build stages may carry compilers and package managers; the final stage contains only what the container needs at runtime. Acme's bloated production image — build tools shipped to prod — is the textbook trigger for this pattern.
 1. Declare the builder stage (FROM python:3.12-slim AS builder) and set its WORKDIR.
 2. Copy dependency manifests first and install into a known prefix (pip install --prefix=/install) so that layer stays cached while code changes.
 3. Copy the source and run the build step (compile, wheel, or nothing for plain Python).
@@ -171,6 +196,8 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---- Stage 2: runtime — only the app and its installed packages ----
 FROM python:3.12-slim AS runtime
+ARG BUILD_REF=dev           # consumed by the --build-arg example below
+ENV BUILD_REF=${BUILD_REF}  # promote build-time value to runtime-visible
 WORKDIR /app
 COPY --from=builder /install /usr/local
 COPY app.py config.py ./
@@ -182,19 +209,24 @@ EXPOSE 8080
 ENTRYPOINT ["python"]
 CMD ["app.py"]
 ```
-*.dockerignore (4.1.e) — same pattern syntax as .gitignore* (text)
+*.dockerignore (4.1.e) — rooted pattern syntax (like .gitignore, but anchored at the context root)* (text)
 
 ```text
+# .dockerignore — patterns are ROOTED at the build-context root (unlike
+# .gitignore): '*.md' matches only /top.md, NOT /sub/nested.md — use '**/*.md'
+# for every depth. '!' re-includes. Comments must be on their OWN line.
 .git
 __pycache__/
-*.pyc
-venv/
+**/*.pyc
 .venv/
 tests/
-*.md
+**/*.md
+# never ship secrets into the build context:
+.env
 docker-compose.yaml
+!docker-compose.yaml
 ```
-The .dockerignore lives beside the Dockerfile in the context root. Without it, .git directories, virtualenvs, and caches are uploaded on every build and invalidate the COPY layers that consumed them. It never adds files to the image — the most-tested trap in this topic.
+The .dockerignore lives in the root of the build CONTEXT (for -f path/to/Dockerfile, a <Dockerfile>.dockerignore beside that file takes precedence). Without it, .git directories, virtualenvs, and caches are uploaded on every build and invalidate the COPY layers that consumed them. It never adds files to the image — the most-tested trap in this topic.
 *4.1.f storage options compared* (bash)
 
 ```bash
@@ -209,7 +241,7 @@ docker volume ls                     # named + anonymous volumes
 - RUN cd /app && make — the cd disappears in the next instruction; use WORKDIR instead (4.1.c).
 - Shell-form ENTRYPOINT — the app is a child of /bin/sh, misses SIGTERM, and stops hit the SIGKILL timeout (4.1.b).
 - Adding a RUN before COPY invalidates the cache for everything after it; order instructions by change frequency (4.1.a).
-- A VOLUME path declared before a COPY hides later files — the mount masks them at runtime; declare volumes after the files they must see (4.1.f).
+- Under the legacy builder, build changes after VOLUME are discarded; BuildKit keeps them and a new anonymous volume is initialized from image data at the mount point. Declare VOLUME after COPY as conservative practice (bind mounts mask image content regardless of order). (4.1.f).
 - A build context that includes .git, venv, or node_modules bloats transfers and can leak secrets into COPY . . — fix with .dockerignore (4.1.e).
 - ARG values vanish at runtime — if the container needs the value, promote it to ENV or pass it correctly with --build-arg (4.1.d).
 > **Warning:** The classic exam traps: an option claims '.dockerignore adds files to the image' (it does the opposite — it excludes paths from the build context), and 'use RUN cd instead of WORKDIR' is always an anti-pattern.
@@ -240,19 +272,26 @@ Scenario: an image has ENTRYPOINT ["python"] and CMD ["app.py"]. Ops asks what h
 
 - CMD is replaced entirely by the run arguments — the container runs python serve.py.
 - ENTRYPOINT stays fixed; the run arguments become its arguments (exec form appends).
-- If the same image used shell form, run arguments would instead be appended to the shell command string.
+- If the same image used shell form, run arguments and CMD are IGNORED entirely — the shell command runs as-is (verified behavior).
 - WORKDIR is unrelated — directory state persists from the Dockerfile.
 
 Answer: python serve.py becomes the command; CMD's app.py is discarded. That single distinction — CMD replaced, ENTRYPOINT kept — is the most tested fact in 4.1.
 
 </details>
 
+### Key takeaways
+
+- RUN executes at build time (cache key = parent layer + command; it does not hash files read inside RUN), COPY is content-hashed — order COPY-manifest before RUN-install for cache hits.
+- Exec-form ENTRYPOINT + CMD is the correct pairing: run arguments replace CMD and append to ENTRYPOINT; shell form ignores CMD and run arguments entirely and traps signals in /bin/sh.
+- WORKDIR persists for every following instruction (RUN cd does not); ARG is build-time only (global ARGs before FROM parameterize images, redeclared per stage) while ENV persists and is overridable at run time.
+- .dockerignore patterns are rooted at the context root (*.md misses nested files; use **/*.md) and comments must sit on their own line; multi-stage builds keep toolchains out of the final image.
+
 ### Subtopic breakdown
 
 #### 4.1.a — Run commands during image builds
 
 The RUN instruction executes a command during the build and commits the result as a new read-only layer on top of the current image — that is how you install packages, compile code, and fetch artifacts. RUN has two forms: the shell form (RUN <command>, most common, letting you split long commands across lines with backslash continuations or here-documents) and the exec form (RUN ["executable","param"], a JSON array that avoids shell string munging). Chain related commands into a single RUN with && so intermediate files never persist into later layers, and scope build-time-only variables to one command — for example RUN DEBIAN_FRONTEND=noninteractive apt-get update — instead of baking them into the image with ENV. Unlike CMD and ENTRYPOINT, RUN actually executes something at build time.
-Two practical consequences drive the exam items. Caching: each RUN layer is cached against its instruction text plus the contents of the files it consumes; when one RUN changes, every layer after it rebuilds — so order instructions by change frequency (base image and dependency installs early, application code last) to keep rebuilds fast. Recognition items map RUN to its one-line role — 'execute commands in a new layer during the build' — while distractors claim RUN runs at container start (that is CMD/ENTRYPOINT territory) or that RUN can change directories persistently (it cannot — WORKDIR does).
+Two practical consequences drive the exam items. Caching: each RUN layer is keyed on the parent layer plus its instruction text (RUN does not hash files it reads); when one RUN changes, every layer after it rebuilds — so order instructions by change frequency (base image and dependency installs early, application code last) to keep rebuilds fast. Recognition items map RUN to its one-line role — 'execute commands in a new layer during the build' — while distractors claim RUN runs at container start (that is CMD/ENTRYPOINT territory) or that RUN can change directories persistently (it cannot — WORKDIR does).
 *RUN in practice: chained installs, per-command build variables, exec form* (dockerfile)
 
 ```dockerfile
@@ -317,7 +356,7 @@ Answer: exec inside the entrypoint script. exec replaces the shell with the fina
 
 #### 4.1.c — Establish working directories
 
-WORKDIR sets the working directory for every following RUN, CMD, ENTRYPOINT, COPY, and ADD instruction, and creates the directory if it does not exist. It can be repeated — each value accumulates, so later instructions run relative to the previous WORKDIR. This persistent state replaces the RUN cd anti-pattern: RUN cd /app && make affects only that single RUN, and the next instruction starts back in the image's default directory. Relative COPY destinations land inside the current WORKDIR, which is why dependency manifests are copied to known paths before install steps run.
+WORKDIR sets the working directory for every following RUN, CMD, ENTRYPOINT, COPY, and ADD instruction, and creates the directory if it does not exist. It can be repeated — relative values accumulate relative to the previous WORKDIR; an absolute value replaces it. This persistent state replaces the RUN cd anti-pattern: RUN cd /app && make affects only that single RUN, and the next instruction returns to the WORKDIR currently in effect. Relative COPY destinations land inside the current WORKDIR, which is why dependency manifests are copied to known paths before install steps run.
 Exam framing: match and matrix items map WORKDIR to 'set the working directory for subsequent instructions', and any option presenting RUN cd or cd && ... as an equivalent directory mechanism is flagged as an anti-pattern. Absolute paths (WORKDIR /app) are the expected answer. WORKDIR also shapes runtime behavior: CMD and ENTRYPOINT execute in the declared working directory unless it is overridden — the image's working directory is part of its runtime contract, visible with docker inspect --format '{{.Config.WorkingDir}}'.
 *WORKDIR persists across instructions; RUN cd does not* (dockerfile)
 
@@ -336,10 +375,10 @@ WORKDIR /app/src
 COPY app.py .
 
 # Anti-pattern: RUN cd affects only that one RUN — the next instruction
-# returns to the image's default directory
+# returns to the WORKDIR currently in effect
 # RUN cd /app && make
 ```
-> **Warning:** RUN cd does not persist — it changes the directory for that single RUN only, and the next instruction returns to the image default. Use absolute WORKDIR paths; exam items treat RUN cd as always wrong.
+> **Warning:** RUN cd does not persist — it changes the directory for that single RUN only, and the next instruction returns to the WORKDIR currently in effect. Use absolute WORKDIR paths; exam items treat RUN cd as always wrong.
 
 #### 4.1.d — Environment variables as part of a definition to control an application
 
@@ -380,34 +419,45 @@ Scenario: a matrix item asks which instruction makes BUILD_REF available to the 
 Answer: promote with ENV. ENV persists into the image, so build and runtime both see the value; a plain ARG vanishes at runtime.
 
 </details>
+ARG-before-FROM (global ARG): an ARG declared BEFORE the first FROM can parameterize the base image (FROM python:${PY_VERSION}-slim) in EVERY stage's FROM line — but it is not visible inside a stage until redeclared there with a bare ARG PY_VERSION. This is the standard multi-stage parameterization pattern; a stage-local ARG can never be used in a FROM line.
+*Global ARG before FROM, redeclared inside the stage* (dockerfile)
+
+```dockerfile
+ARG PY_VERSION=3.12          # global (before FROM): usable in FROM lines
+FROM python:${PY_VERSION}-slim AS builder
+ARG PY_VERSION              # bare redeclare: now visible inside this stage
+RUN python --version        # 3.12.x
+
+FROM python:${PY_VERSION}-slim AS runtime
+ARG PY_VERSION              # redeclare again per stage
+```
 
 #### 4.1.e — Docker ignore file
 
-A .dockerignore file in the build-context root excludes files and directories from the context tar that docker build sends to the daemon, using the same pattern syntax as .gitignore. Its effects are on context size and upload time, cache stability, and accidental leakage: a .git directory, virtualenv, or credential file inside the context is uploaded on every build and can be swept into the image by COPY . . — excluding it removes those paths from the context entirely. The file only removes paths; it never adds anything to the image.
-Patterns follow .gitignore rules — literal paths, wildcards (* and ?), comments with #, and exclusion lines — and the file must sit beside the Dockerfile in the context root so it applies to every build of that context. Exam traps: an option claiming '.dockerignore adds files to the image' is false, it does the opposite; an option claiming it shrinks the image is also false — it shrinks the build context, which speeds builds and protects caches.
+A .dockerignore file in the build-context root excludes files and directories from the context tar that docker build sends to the daemon, using the rooted pattern syntax (like .gitignore, but anchored at the context root). Its effects are on context size and upload time, cache stability, and accidental leakage: a .git directory, virtualenv, or credential file inside the context is uploaded on every build and can be swept into the image by COPY . . — excluding it removes those paths from the context entirely. The file only removes paths; it never adds anything to the image.
+Patterns are Unix-shell-like globs (Go filepath.Match plus **), rooted at the context root — unlike .gitignore any-level matching; # comments must start in column 1 — literal paths, wildcards (* and ?), comments with #, and exclusion lines — and the file sits in the context root by default (or as <Dockerfile>.dockerignore beside a non-default -f Dockerfile) so it applies to every build of that context. Exam traps: an option claiming '.dockerignore adds files to the image' is false, it does the opposite; an option claiming it shrinks the image is also false — it shrinks the build context, which speeds builds and protects caches.
 *.dockerignore — context-root patterns, same syntax as .gitignore* (text)
 
 ```text
-# .dockerignore — lives in the build-context root, same pattern syntax as .gitignore
-# Excluded paths never reach the daemon: smaller context, faster builds, stable caches
-
+# .dockerignore — patterns are ROOTED at the build-context root (unlike
+# .gitignore): '*.md' matches only /top.md, NOT /sub/nested.md — use '**/*.md'
+# for every depth. '!' re-includes. Comments must be on their OWN line.
 .git
-.gitignore
 __pycache__/
-*.pyc
-venv/
+**/*.pyc
 .venv/
-node_modules/
 tests/
-*.md
-.env              # never ship secrets into the image
+**/*.md
+# never ship secrets into the build context:
+.env
 docker-compose.yaml
+!docker-compose.yaml
 ```
 > **Warning:** The classic exam trap: '.dockerignore adds files to the image' — it does the opposite. It excludes paths from the build context; nothing in it ever lands in the image.
 
 #### 4.1.f — Volumes
 
-The VOLUME instruction creates a mount point at the specified path and marks it as holding externally mounted volumes, written in JSON-array form (VOLUME ["/var/lib/acme-api"]) or plain-string form with multiple paths. At container start, docker run initializes the newly created anonymous volume with any data that exists at that location in the base image — so declare VOLUME after the files it must see. Changes made within the Dockerfile after the declaration are discarded by the legacy builder (BuildKit keeps them), and the host directory is declared at run time: VOLUME cannot specify a host-dir parameter.
+The VOLUME instruction creates a mount point at the specified path and marks it as holding externally mounted volumes, written in JSON-array form (VOLUME ["/var/lib/acme-api"]) or plain-string form with multiple paths. At container start, docker run initializes the newly created anonymous volume with any data that exists at that location in the base image — so under the legacy builder, declare VOLUME after the files it must see. Changes made within the Dockerfile after the declaration are discarded by the legacy builder (BuildKit keeps them), and the host directory is declared at run time: VOLUME cannot specify a host-dir parameter.
 Three storage options dominate the items: the VOLUME instruction yields an anonymous volume — persistent but with no stable name; -v name:/path creates a named volume — explicit, reusable, inspectable with docker volume ls and inspect; and -v /host/path:/path is a bind mount — a host path that can be mounted read-only. Exam matching maps VOLUME to 'create mount points for external storage' and persisting data outside the image's writable layers.
 *VOLUME declaration plus the three storage options at run time* (dockerfile)
 
@@ -477,6 +527,7 @@ docker build -t acme-api:latest .
 docker run -d --name api -p 8080:8080 acme-api:latest
 curl -s localhost:8080/health
 docker inspect api --format '{{.Config.Env}}'
+docker rm -f api  # teardown: free host port 8080 before the 4.2 Compose lab
 ```
 
 *Verification:* docker images acme-api shows a slim image (no build tooling in the runtime stage); curl localhost:8080/health returns status ok with APP_ENV=production; docker inspect api confirms the exec-form Entrypoint [python], Cmd [app.py], and Env APP_ENV=production.
@@ -485,31 +536,31 @@ docker inspect api --format '{{.Config.Env}}'
 
 **D4-Q1.** *(Topic 4.1 · single-choice)* Which approach best reduces the final image size?
 
-- A. Add more RUN layers to the final image
-- B. Use a multi-stage build: compile in a builder stage, copy only the artifact into a slim final image
-- C. Use RUN cd … && … instead of WORKDIR
+- A. Use RUN cd … && … instead of WORKDIR
+- B. Add more RUN layers to the final image
+- C. Use a multi-stage build: compile in a builder stage, copy only the artifact into a slim final image
 - D. Remove .dockerignore
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Multi-stage builds separate build from output — build tools/compilers live in the builder stage, and only the needed artifact is copied into a slim final image. More layers (A) grow the image; RUN cd (C) is an anti-pattern; removing .dockerignore (D) enlarges the build context.
+**C.** Multi-stage builds separate build from output — build tools/compilers live in the builder stage, and only the needed artifact is copied into a slim final image. More layers (B) grow the image; RUN cd (A) is an anti-pattern; removing .dockerignore (D) enlarges the build context.
 </details>
 
 **D4-Q2.** *(Topic 4.1 · multiple-answer)* Which are correct Dockerfile facts? (Select all that apply)
 
-- A. ENTRYPOINT sets the image's main command; CMD supplies default flags/args
-- B. CMD is overridden when you pass arguments at docker run
-- C. WORKDIR should use absolute paths rather than RUN cd …
-- D. .dockerignore adds files to the image
+- A. .dockerignore adds files to the image
+- B. WORKDIR should use absolute paths rather than RUN cd …
+- C. CMD is overridden when you pass arguments at docker run
+- D. ENTRYPOINT sets the image's main command; CMD supplies default flags/args
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. ENTRYPOINT = main command, CMD = default flags (overridden at run), WORKDIR = absolute paths. D is wrong — .dockerignore excludes files from the build context; it does not add anything to the image.
+**B, C, D.** ENTRYPOINT = main command, CMD = default flags (overridden at run), WORKDIR = absolute paths. A is wrong — .dockerignore excludes files from the build context; it does not add anything to the image.
 </details>
 
 **D4-Q3.** *(Topic 4.1 · drag-and-drop)* Match each Dockerfile instruction to its purpose:
 
-Options: execute a command in a new layer during the build · set the image's main command · supply default flags/args (overridden at docker run) · set the working directory for subsequent instructions · set environment variables that control the application
+Options: execute a command in a new layer during the build · set the working directory for subsequent instructions · supply default flags/args (overridden at docker run) · set environment variables that control the application · set the image's main command
 
 <details>
 <summary>Answer & explanation</summary>
@@ -518,13 +569,13 @@ Options: execute a command in a new layer during the build · set the image's ma
 
 **D4-Q4.** *(Topic 4.1 · matrix)* Tick the correct Dockerfile instruction for each need:
 
-| Requirement | RUN | ENTRYPOINT | CMD | WORKDIR | ENV | VOLUME |
+| Requirement | CMD | RUN | WORKDIR | ENV | VOLUME | ENTRYPOINT |
 |---|---|---|---|---|---|---|
 | Install a package during the build |  |  |  |  |  |  |
-| Set the container's main executable |  |  |  |  |  |  |
 | Provide default flags overridden at run |  |  |  |  |  |  |
-| Set the working directory for later instructions |  |  |  |  |  |  |
 | Persist data outside the container layer |  |  |  |  |  |  |
+| Set the container's main executable |  |  |  |  |  |  |
+| Set the working directory for later instructions |  |  |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
@@ -533,14 +584,14 @@ Options: execute a command in a new layer during the build · set the image's ma
 
 **D4-Q11.** *(Topic 4.1 · single-choice)* What does the .dockerignore file do?
 
-- A. Adds files to the build context
-- B. Excludes files/dirs from the build context so images stay small and builds fast
-- C. Sets the container's entry point
+- A. Sets the container's entry point
+- B. Excludes files/dirs from the build context so builds stay fast and caches stay stable (rooted patterns)
+- C. Adds files to the build context
 - D. Defines Compose networks
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. .dockerignore excludes files/dirs from the build context (same syntax as .gitignore) so images stay small and builds fast. It does not add files, set entry points, or define networks.
+**B.** Excludes files/dirs from the build context (patterns rooted at the context root, like .gitignore but anchored) so builds stay fast and caches stable. It does NOT add files, set entry points, define networks, or by itself shrink the image.
 </details>
 
 > **Summary:** A Dockerfile is a layered recipe: RUN builds, ENTRYPOINT/CMD set the runtime contract, WORKDIR and ENV configure state, .dockerignore shrinks the context, and VOLUME persists data. Multi-stage builds keep build tooling out of the final image — the standard answer to image-size problems.
@@ -548,6 +599,8 @@ Options: execute a command in a new layer during the build · set the image's ma
 ---
 
 ## Topic 4.2 — Package and deploy a solution by using Docker Compose
+
+Mental model: compose.yaml is the single file that describes the whole stack — services define containers, networks isolate tiers, named volumes persist data — and Compose reconciles reality to that file on every up. down removes what it created but spares named volumes (and external networks) unless told otherwise.
 
 Docker Compose defines and runs multi-container applications from a single declarative compose.yaml. v1.2 tests two things: deploying and managing containers (4.2.a — up/down/start/stop/logs/exec/scale, profiles) and defining the stack's anatomy (4.2.b — services, networks, volumes, links), including healthchecks and restart policies. Compose is how Acme ships its API + DB + telemetry stack with one command.
 
@@ -557,13 +610,14 @@ Docker Compose defines and runs multi-container applications from a single decla
 
 - **compose.yaml anatomy** — A Compose file has top-level sections — services, networks, volumes, and optionally configs, secrets, and name — plus per-service keys such as image, build, ports, environment, depends_on, healthcheck, restart, networks, volumes, and profiles. Each service key maps to a container backed by identically-created instances; the file is the single source of truth for the stack. *(tool: docker compose)*
 - **4.2.a Deploy & manage containers** — docker compose up pulls missing images, creates networks and volumes, and starts services in dependency order; down removes containers, networks, and volumes (volumes only with --volumes). start/stop manage existing containers without recreation, logs streams service output, exec runs a command in a live container, and scale sets replica counts. *(tool: docker compose)*
-- **depends_on vs links** — depends_on orders service startup and can gate on readiness with condition: service_healthy backed by a healthcheck. links is a legacy mechanism that injects hostnames and environment variables into a service's container; on user-defined networks, DNS by service name works without links, so links are rarely needed today. *(tool: docker compose)*
+- **depends_on vs links** — depends_on orders service startup and can gate on readiness with condition: service_healthy backed by a healthcheck. links adds hostname/alias reachability plus an implicit dependency between services on shared networks (implementation-specific, not required, cannot override network configuration; env-var injection belongs to deprecated Engine default-bridge --link); on user-defined networks, DNS by service name works without links, so links are rarely needed today. *(tool: docker compose)*
 - **Custom bridge networks** — Declaring networks at the top level of the Compose file creates project-scoped bridge networks; services attached to the same network resolve each other by service name and alias, while services on different networks cannot reach each other — the standard isolation boundary between tiers. *(tool: docker compose)*
-- **Named volumes** — A top-level volumes declaration makes Compose create and manage a named volume, prefixed with the project name, so DB data survives down/up cycles and stays inspectable with docker volume inspect. Container filesystems do not survive removal; only volumes persist. *(tool: docker compose)*
+- **Named volumes** — A top-level volumes declaration makes Compose create and manage a named volume, prefixed with the project name, so DB data survives down/up cycles and stays inspectable with docker volume inspect. Container writable layers do not survive removal; volumes and host bind mounts persist outside it. *(tool: docker compose)*
 - **Healthchecks & startup gating** — A healthcheck probe (test, interval, timeout, retries) reports container health; depends_on with condition: service_healthy waits for a healthy dependency before starting dependents, preventing crash-loops against a database that is still initializing. *(tool: docker compose)*
 - **Restart policies** — restart: unless-stopped or always makes the daemon restart a crashed container automatically; combined with healthchecks it keeps the stack resilient across process failures and host reboots. *(tool: docker compose)*
 - **Profiles** — profiles groups optional services that only start when explicitly enabled (COMPOSE_PROFILES=dev or docker compose --profile dev), keeping dev-only or observability tooling out of production brings. *(tool: docker compose)*
 - **Ports & environment configuration** — ports publishes container ports to the host as host:container mappings (8080:8080); environment and env_file supply configuration variables like APP_ENV — the same variables the Dockerfile ENV contract expects. *(tool: docker compose)*
+- **Compose YAML in 20 lines** — YAML indentation is structure. A mapping (key: value pairs) and a list (- item) can often express the same thing (networks: [backend] == networks: {backend: {}}). Quote values that look like numbers/booleans ("8080:8080", "no"). A bare key (db_data:) means null = use defaults. ${VAR:-default} interpolates from your shell/env file at compose time.
 
 ### Installation & setup — Docker Compose
 
@@ -596,15 +650,7 @@ chmod +x $DOCKER_CONFIG/cli-plugins/docker-compose
 
 *Manual installs do not auto-update — prefer the repository method. For all users instead of one user, install to /usr/local/lib/docker/cli-plugins; substitute the version and architecture for other releases.*
 
-4. **Legacy standalone docker-compose (v1 — deprecated)**
-
-```bash
-python3 -m pip install docker-compose
-```
-
-*Compose v1's standalone docker-compose command is deprecated/EOL (last release 1.29.2, 2023); Docker ships Compose v2 as a CLI plugin invoked as 'docker compose'. Prefer the plugin — v1 syntax still appears in legacy material and exam distractors.*
-
-5. **Verify**
+4. **Verify**
 
 ```bash
 docker compose version
@@ -657,15 +703,17 @@ The lifecycle commands (4.2.a) split into two families: those that create and re
 2. Bring the stack up detached: docker compose up -d creates everything and returns control to the shell.
 3. Observe state: docker compose ps shows each container's state and health; docker compose logs -f tails combined output.
 4. Interact with a live container: docker compose exec api <command> runs inside the running service.
-5. Scale a stateless tier: docker compose up -d --scale api=3 starts additional identical instances.
-6. Enable optional tiers: COMPOSE_PROFILES=observability docker compose up -d (or --profile observability).
+5. Scale a stateless tier: # scale a port-less stateless tier (api publishes fixed 8080:8080 — scaling it
+# fails with "port is already allocated"; drop the fixed port or scale another service):
+docker compose --profile observability up -d --scale telegraf=2 starts additional identical instances.
+6. Enable optional tiers: COMPOSE_PROFILES=observability docker compose --profile observability up -d.
 7. Tear down: docker compose down removes containers and networks; add --volumes only when you truly want to delete persistent data.
 **Command reference for single-choice items**
 
 | Command | What it does | Deletes data? |
 |---|---|---|
 | up | create networks/volumes, pull images, start in dependency order | no |
-| down | remove containers and networks | only with --volumes |
+| down | remove containers and networks IT created (external: true networks survive) | only with --volumes |
 | start | start existing stopped containers | no |
 | stop | stop containers without removing them | no |
 | logs | stream service logs (-f to follow) | no |
@@ -701,7 +749,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: acme
-      POSTGRES_PASSWORD: examplepassword
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your shell or env file}"
     volumes:
       - db_data:/var/lib/postgresql/data
     networks: [backend]
@@ -713,7 +761,7 @@ services:
   telegraf:
     image: telegraf:1.30
     volumes:
-      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro  # telegraf.conf MUST exist first - Docker creates a DIRECTORY if missing, and Telegraf then fails
     networks: [metrics]
     restart: unless-stopped
     profiles: ["observability"]
@@ -753,7 +801,7 @@ docker compose exec api python -c "import socket; print(socket.gethostbyname('db
 - Host port already bound (8080 taken by another process) — Compose fails with 'address already in use'; free the port or change the host side of the mapping.
 - Unset ${VAR} interpolation in environment values — empty configuration; export the variables or give defaults.
 - links used where user-defined networks suffice — needless complexity; prefer networks on a shared bridge.
-- Scaling a service that holds a named volume or a fixed host port — conflicts; only scale stateless services.
+- Fixed host ports and container_name are the documented scale blockers beyond one replica; a named volume can be mounted into multiple containers (application-level sharing safety is separate).
 > **Warning:** depends_on orders startup but does not wait for readiness. Only condition: service_healthy (backed by a healthcheck) gates on a ready dependency — plain depends_on guarantees 'started', not 'usable'.
 
 ### Exam tips
@@ -789,6 +837,13 @@ Answer: services / volumes / networks / links. Remember that links is optional a
 
 </details>
 
+### Key takeaways
+
+- compose.yaml sections: services (containers), networks (isolation/DNS), volumes (persistence) — links is legacy; user-defined network DNS is the modern mechanism.
+- up creates in dependency order (healthcheck-gated depends_on waits for readiness, not just start); plain down removes containers and created networks but preserves named volumes and external networks — only --volumes destroys data.
+- --profile is a global flag (docker compose --profile observability up -d); never scale a service with a fixed host port (replicas collide on the port).
+- Restart policies differ on manual stops: always restarts after a daemon restart even if manually stopped beforehand; unless-stopped restarts on daemon restart only if not manually stopped; quote 'no' in YAML or it parses as boolean false.
+
 ### Subtopic breakdown
 
 #### 4.2.a — Deploy and manage containers
@@ -810,7 +865,9 @@ docker compose logs -f api
 
 # Manage-existing family: command inside a live container, scale a stateless tier
 docker compose exec api python -c "import os; print(os.environ['APP_ENV'])"
-docker compose up -d --scale api=3
+# scale a port-less stateless tier (api publishes fixed 8080:8080 — scaling it
+# fails with "port is already allocated"; drop the fixed port or scale another service):
+docker compose --profile observability up -d --scale telegraf=2
 
 # Optional tier via profile; stop/start act on existing containers without recreation
 COMPOSE_PROFILES=observability docker compose up -d
@@ -833,11 +890,20 @@ Scenario: ops asks for the commands that (1) remove the stack's containers and n
 Answer: down / stop / exec. The split is the tested fact: up and down create and remove; start, stop, logs, exec, and scale manage existing containers.
 
 </details>
+**Restart policies — the exam distinction**
+
+| Policy | Restart behavior |
+|---|---|
+| "no" (quote it in YAML!) | never restart (default) — unquoted no parses as boolean false |
+| always | restart after a daemon restart even if manually stopped beforehand (the policy is ignored while manually stopped until then), on daemon restart too |
+| unless-stopped | restart on daemon restart ONLY if not manually stopped |
+| on-failure[:max] | restart only on non-zero exit, at most max times |
+depends_on conditions: plain depends_on waits only for container START. condition: service_healthy waits for the healthcheck; condition: service_completed_successfully waits for a one-shot job (migration/init container) to EXIT successfully — use it for init jobs, not long-running services.
 
 #### 4.2.b — Define services, networks, volumes, and links
 
 A compose.yaml has four anatomy sections. services defines the containers: each service key maps to identically-created instances, with per-service keys such as image or build, ports, environment, depends_on, healthcheck, restart, networks, volumes, and profiles. networks declares project-scoped bridge networks at the top level; services attached to the same network resolve each other by service name through the embedded DNS, while services on different networks cannot reach each other — the standard isolation boundary between tiers. volumes declares named volumes that Compose creates and manages, prefixed with the project name, so data survives down/up cycles. links is the legacy mechanism for defining extra hostnames and aliases by which one service reaches another — it is rarely needed because user-defined networks already provide DNS by service name.
-Modern practice replaces links: put both services on a shared user-defined network and reach them by service name, or give a service extra names with network aliases (the networks.<net>.aliases key). Container filesystems never survive removal — only volumes persist, which is why 'data survives restarts' points to a top-level named-volume declaration. The exam matrix still expects links as the 'reach a service by name/alias' answer; treat it as legacy-but-exam-valid.
+Modern practice replaces links: put both services on a shared user-defined network and reach them by service name, or give a service extra names with network aliases (the networks.<net>.aliases key). Container writable layers never survive removal — volumes and host bind mounts persist outside it, which is why 'data survives restarts' points to a top-level named-volume declaration. The exam matrix still expects links as the 'reach a service by name/alias' answer; treat it as legacy-but-exam-valid.
 *All four elements in one fragment: services, networks (+aliases), volumes, links* (yaml)
 
 ```yaml
@@ -914,37 +980,37 @@ docker compose ps
 
 **D4-Q5.** *(Topic 4.2 · single-choice)* Which Compose command creates and starts all services in the stack?
 
-- A. docker compose up
-- B. docker compose down
-- C. docker build
-- D. docker network prune
+- A. docker compose down
+- B. docker compose up
+- C. docker network prune
+- D. docker build
 
 <details>
 <summary>Answer & explanation</summary>
-**A.** A. docker compose up creates and starts all services (pulling missing images, creating networks and volumes, launching in dependency order). down removes them; build builds an image; network prune removes unused networks.
+**B.** docker compose up creates and starts all services (pulling missing images, creating networks and volumes, launching in dependency order). down removes them; build builds an image; network prune removes unused networks.
 </details>
 
 **D4-Q6.** *(Topic 4.2 · matrix)* Tick the correct Compose element for each need:
 
-| Requirement | services | networks | volumes | links |
+| Requirement | services | volumes | links | networks |
 |---|---|---|---|---|
+| Reach a service by name/alias on a shared network |  |  |  |  |
 | Define the app and DB containers |  |  |  |  |
 | Persist DB data across restarts |  |  |  |  |
 | Isolate groups of containers |  |  |  |  |
-| Reach a service by name/alias on a shared network |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
-**Define the app and DB containers → services; Persist DB data across restarts → volumes; Isolate groups of containers → networks; Reach a service by name/alias on a shared network → links.** Define containers → services; persist data → volumes; isolate groups → networks; reach by name/alias → links (or shared default network).
+**Define the app and DB containers → services; Persist DB data across restarts → volumes; Isolate groups of containers → networks; Reach a service by name/alias on a shared network → networks.** Define containers → services; persist data → volumes; isolate groups → networks; reach a service by name/alias on a SHARED user-defined network → networks (embedded DNS resolves service names). links is the legacy mechanism for this and is unnecessary on user-defined networks.
 </details>
 
-**D4-Q7.** *(Topic 4.2 · drag-and-drop)* Arrange the Compose bring-up steps in correct order:
+**D4-Q7.** *(Topic 4.2 · drag-and-drop)* Arrange the Compose bring-up WORKFLOW in logical order (Compose v2 may parallelize steps; validation-first is the safe habit):
 
 ```
 [ ] Launch containers in dependency order
 [ ] Pull any missing images
-[ ] Create the network and volume
 [ ] Read compose.yaml and validate the services
+[ ] Create the network and volume
 ```
 
 <details>
@@ -952,11 +1018,25 @@ docker compose ps
 **Read compose.yaml and validate the services → Pull any missing images → Create the network and volume → Launch containers in dependency order.** Correct order: read/validate compose.yaml → pull missing images → create network and volume → launch containers in dependency order.
 </details>
 
+**D4-Q13.** *(Topic 4.2 · multiple-answer)* Which are correct Docker Compose facts? (Select all that apply)
+
+- A. --profile is a global Compose flag placed before the subcommand (docker compose --profile observability up -d)
+- B. depends_on with condition: service_healthy waits for the healthcheck, not merely container start
+- C. docker compose down (no flags) removes containers and created networks but PRESERVES named volumes; external networks also survive
+- D. docker compose down --volumes preserves the db_data volume (only containers are removed)
+
+<details>
+<summary>Answer & explanation</summary>
+**A, B, C.** Plain down preserves named volumes (and external networks it did not create); --volumes is the destructive variant. --profile is global (before up). service_healthy gates on healthcheck success, preventing API crash-loops against a not-ready database.
+</details>
+
 > **Summary:** compose.yaml is the stack's single source of truth: services define containers, networks isolate tiers, named volumes persist data, depends_on + healthchecks gate startup, and profiles select optional tiers. up/down/start/stop/logs/exec/scale manage the lifecycle — and down --volumes destroys data.
 
 ---
 
 ## Topic 4.3 — Create, consume & troubleshoot a Docker host and bridge-based networks
+
+Mental model: every Docker network driver is a different answer to one question — how isolated is the container, and how does traffic get in and out? Bridge isolates with NAT out and published ports in; embedded DNS resolves names only on user-defined bridges; EXPOSE alone publishes nothing.
 
 Docker's network drivers decide how containers talk to each other, to the host, and to the outside world. v1.2 tests the bridge driver (the isolated default with NAT/masquerading and published ports), the host driver (no isolation, shared stack), the none driver, the network CLI (create/connect/disconnect/inspect/ls/prune), and integrating the stack with external networks — macvlan/overlay drivers, external: true networks, routing, and DNS resolution between containers via network aliases.
 
@@ -966,67 +1046,24 @@ Docker's network drivers decide how containers talk to each other, to the host, 
 
 - **bridge driver internals** — docker network create builds a software Linux bridge with its own subnet and gateway IP; each attached container gets a veth pair with one end in the container's network namespace and one end plugged into the bridge. The bridge gateway routes container traffic to the host, and iptables MASQUERADE (NAT) gives containers outbound internet access while DNAT rules implement published ports. *(tool: docker network)*
 - **Network CLI lifecycle** — create makes a network; connect and disconnect attach or detach RUNNING containers without restarting them; inspect reveals driver, subnet, gateway, and attached endpoints; ls lists networks; prune removes all unused networks. These five verbs are the heart of 4.3's hands-on tasks. *(tool: docker network)*
-- **Attached vs detached containers** — A container attaches at docker run --network <net>; containers started without the flag sit on the default bridge and get no name resolution there. docker network connect can attach a running container to one or more additional networks — but a container started with --network none can never be connected. *(tool: docker network)*
+- **Attached vs detached containers** — A container attaches at docker run --network <net>; containers started without the flag sit on the default bridge and get no name resolution there. docker network connect can attach a running container to one or more additional networks — but a container started with --network none cannot be connected while in none mode. *(tool: docker network)*
 - **Published vs exposed ports** — EXPOSE documents the ports an image listens on but publishes nothing to the host. Only -p/--publish (host:container) creates the iptables DNAT rules that make a container port reachable from outside the host; without it, bridge containers are unreachable externally. *(tool: docker run)*
 - **Embedded DNS & network aliases** — The daemon's embedded DNS server (127.0.0.11) resolves container names and network aliases, but only on user-defined networks — the default bridge has no name resolution. --network-alias and Compose networks.aliases give a container extra names on a shared network. *(tool: docker network)*
 - **macvlan, overlay & bridge compared** — macvlan gives each container a MAC/IP directly on the physical LAN so external routers see it as a real host; overlay (VXLAN) spans containers across multiple daemon hosts; bridge stays host-local with NAT. Choose by requirement: LAN visibility means macvlan, cross-host means overlay, isolated host-local default means bridge. *(tool: docker network)*
 - **External networks in Compose** — Declaring external: true tells Compose to attach services to a network that already exists on the host instead of creating one; if it is missing, Compose fails with 'network declared as external, but could not be found'. extra_hosts entries and the host-gateway special value map hostnames to host IPs for reaching services outside the stack. *(tool: docker compose)*
 - **Troubleshooting workflows** — Symptom-driven diagnosis: unreachable internet means checking host routing and MASQUERADE rules; unreachable from outside means checking published-port mappings and host listeners; name-resolution failures mean confirming both containers share a user-defined network or alias; creation failures mean checking subnet overlap with the host or LAN. *(tool: docker network)*
+- **Packet walk, netns, veth and iptables chains (60 seconds)** — A network namespace (netns) is an isolated network stack; each container gets one. A veth pair wires the container netns to a Linux bridge on the host. Outbound: container traffic is MASQUERADE-NATed (POSTROUTING) to the host IP. Inbound: -p publishes a port via DNAT in the DOCKER chain to the container IP. Embedded DNS (127.0.0.11) resolves names only on USER-DEFINED bridges — the default bridge (docker0) has none, and EXPOSE alone publishes nothing.
 
 ### Installation & setup — Docker Engine
 
-1. **Install with Docker's convenience script (get.docker.com)**
+1. **Use the Domain 4.1 Docker Engine install (identical — do not reinstall)**
 
 ```bash
-curl -fsSL https://get.docker.com -o get-docker.sh
-sudo sh get-docker.sh
+# Same apt stanza + docker-group step as Domain 4.1.
+# This topic also needs on the host: curl, iproute2 (ip/ss), iptables, bridge-utils (brctl, deprecated - prefer `ip link show type bridge`)
 ```
 
-*Official non-interactive installer for testing/development environments: it detects your distribution and installs the latest stable Docker Engine, containerd, and runc. Preview the planned steps first with sudo sh get-docker.sh --dry-run. Docker recommends the repository method for production hosts.*
-
-2. **Install Docker Engine from Docker's apt repository (Ubuntu/Debian)**
-
-```bash
-sudo apt update
-sudo apt install ca-certificates curl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-# Add Docker's apt source stanza (full block at docs.docker.com/engine/install/ubuntu), then:
-sudo apt update
-sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
-
-*Recommended production method. Uninstall conflicting distribution packages first (docker.io, docker-compose, docker-buildx, podman-docker, containerd, runc). docker-compose-plugin provides the Compose CLI plugin used by topic 4.2.*
-
-3. **Install Docker Engine from Docker's dnf repository (RHEL/Fedora)**
-
-```bash
-sudo dnf -y install dnf-plugins-core
-sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
-sudo dnf install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo systemctl enable --now docker
-```
-
-*Accept the GPG key when prompted. On RHEL-family systems the docker service does not start automatically — enable --now starts it and enables it at boot.*
-
-4. **Build engine: BuildKit is the default (Engine v23.0+)**
-
-```bash
-docker build -t acme-api:latest .
-DOCKER_BUILDKIT=0 docker build -t acme-api:legacy .   # opt out to the legacy builder
-```
-
-*Since Docker Engine v23.0, docker build uses BuildKit by default for Linux images. The '# syntax=docker/dockerfile:1' parser directive selects the Dockerfile frontend version; the buildx plugin drives advanced builders (multi-platform builds, cache mounts).*
-
-5. **Verify**
-
-```bash
-docker version
-sudo docker run hello-world
-```
-
-*docker version confirms the client and daemon are talking and prints API/build info; hello-world proves pull-and-run end-to-end. To run docker without sudo, add your user to the docker group (docs.docker.com/engine/install/linux-postinstall).*
+*4.3 assumes a LINUX host: macvlan parent networking, iptables and brctl do not work in Docker Desktop on macOS/Windows.*
 
 
 ### Installation & setup — Host inspection tooling (iproute2, bridge-utils, iptables)
@@ -1062,7 +1099,7 @@ sudo iptables -t nat -L DOCKER -n
 
 ```bash
 ip link show type bridge   # Docker bridge devices (docker0, br-*)
-ss -ltn                    # published-port listeners on the host
+ss -ltnp                    # published-port listeners on the host
 ```
 
 *ip lists the bridge devices Docker creates; ss confirms published ports are listening. With bridge-utils installed, 'brctl show' prints the same bridges.*
@@ -1072,7 +1109,7 @@ ss -ltn                    # published-port listeners on the host
 
 When you create a bridge network, the daemon builds a software bridge on the host with its own subnet (for example 10.20.30.0/24) and a gateway address (.1). Every attached container receives a virtual Ethernet pair: one end lives inside the container's network namespace as eth0, the other end is plugged into the host bridge. Containers on the same bridge reach each other directly at layer 2; the bridge gateway provides the path to the host; and iptables MASQUERADE rewrites outbound container traffic to the host address so containers get internet access through NAT.
 - bridge (default driver): host-local isolation; containers on the same network share a bridge; NAT/masquerade for outbound access; blocks access from containers on other networks and from outside the host unless ports are published.
-- host: removes isolation entirely — the container shares the host's network stack (no NAT, no port mapping); Linux-only; trades away the security boundary.
+- host: removes isolation entirely — the container shares the host's network stack (no NAT, no port mapping); Linux (or Docker Desktop 4.34+ opt-in host networking; Windows containers unsupported); trades away the security boundary.
 - none: the container gets a loopback only — no external connectivity at all.
 - overlay: VXLAN-based networking that spans multiple daemon hosts (Swarm); macvlan: containers own real MAC/IP addresses on the physical LAN.
 *Create a bridge network and see what the daemon built* (bash)
@@ -1094,7 +1131,7 @@ sudo iptables -t nat -L DOCKER -n | grep 8080
 4. Consume: docker exec worker ping api-svc proves DNS resolution on the shared network.
 5. Inspect and list: docker network inspect acme-net shows endpoints, subnet, and gateway; docker network ls lists all networks.
 6. Detach: docker network disconnect acme-net worker removes the endpoint without restarting the container.
-7. Clean up: docker network prune removes every unused network in one pass.
+7. Clean up: docker network prune removes unused CUSTOM networks in one pass (built-in bridge/host/none are never pruned).
 *Full lifecycle in one session* (bash)
 
 ```bash
@@ -1106,19 +1143,20 @@ docker exec worker ping -c1 api                      # DNS resolves api on acme-
 docker network disconnect acme-net worker            # detach again
 docker network ls && docker network prune -f         # list, then remove unused
 ```
+Remove by name with docker network rm <name> (only when no containers are attached); docker network prune removes all unused CUSTOM networks at once (built-ins are never pruned) — different blast radius, know which the item asks for.
 
 ### Code & configuration in practice: networks, aliases, published ports
 
 The scenario stack: Acme's API runs on a user-defined bridge with a published port and a network alias, and the compose file can attach to either a Compose-managed network or a network that already exists on the host (external: true). The table maps each driver to when the exam expects it.
 **Network driver decision table**
 
-| Driver | Isolation | External access | Use when |
-|---|---|---|---|
-| bridge | full (host-local) | NAT + published ports | default isolated workloads on one host |
-| host | none (shares host stack) | direct, no NAT | latency-sensitive collectors; Linux-only |
-| none | total | none | batch jobs with no network needs |
-| macvlan | LAN-visible | container owns real MAC/IP | external monitors/routers must see containers as hosts |
-| overlay | host-spanning | VXLAN-encapsulated | containers across multiple daemon hosts |
+| Driver | Isolation | External access | Use when | Outbound / inbound connectivity |
+|---|---|---|---|---|
+| bridge | full (host-local) | NAT + published ports | default isolated workloads on one host | Outbound via MASQUERADE NAT; inbound only via published ports (-p) |
+| host | none (shares host stack) | direct, no NAT | latency-sensitive collectors; Linux (or Docker Desktop 4.34+ opt-in host networking; Windows containers unsupported) | Direct host IP/ports; no NAT |
+| none | total | none | batch jobs with no network needs | Loopback only; no external interfaces (docker network connect rejected) |
+| macvlan | LAN-visible | container owns real MAC/IP | external monitors/routers must see containers as hosts | Own MAC/IP on the physical LAN; reachable as a physical L2/L3 host |
+| overlay | host-spanning | VXLAN-encapsulated | containers across multiple daemon hosts | VXLAN-encapsulated container-to-container traffic across daemon hosts |
 *Aliases and network isolation in practice* (bash)
 
 ```bash
@@ -1138,6 +1176,9 @@ Integrating the stack with external networks means letting containers appear on,
 *macvlan and overlay networks* (bash)
 
 ```bash
+# PREREQUISITE: overlay networks require Swarm mode on this host:
+#   docker swarm init        (once; teardown: docker swarm leave --force)
+# --attachable lets STANDALONE containers join; without it only Swarm services can.
 # macvlan: container gets a real address on the physical LAN
 docker network create -d macvlan --subnet 192.168.10.0/24 --gateway 192.168.10.1 -o parent=eth0 lan_net
 docker run -d --name collector --network lan_net --ip 192.168.10.50 acme-collector:latest
@@ -1155,12 +1196,12 @@ services:
         aliases: [collector.acme.internal]   # extra DNS name on this network
     extra_hosts:
       - "monitor.acme.internal:192.168.10.5" # custom host-to-IP mapping
-      - "router:host-gateway"                 # host-gateway = host's gateway IP
+      - "router:host-gateway"                 # host-gateway = the host as seen from INSIDE the container (bridge gateway IP, e.g. 172.x.1 — NOT the LAN router)'s gateway IP
 networks:
   lan_net:
     external: true    # Compose attaches; it does NOT create this network
 ```
-Routing notes: bridge containers exit through the host's NAT; macvlan containers appear as physical hosts, so external routers and monitors resolve them directly; published ports (-p) are what make a bridge container reachable from outside the host, while EXPOSE only documents listening ports. DNS between containers works by service name and alias only on shared user-defined networks.
+Routing notes: bridge containers exit through the host's NAT; macvlan containers appear as physical hosts, so external routers and monitors resolve them directly — but macvlan containers cannot communicate with the host directly (kernel restriction; add a second host interface/bridge workaround); published ports (-p) are what make a bridge container reachable from outside the host, while EXPOSE only documents listening ports. DNS between containers works by service name and alias only on shared user-defined networks.
 
 ### Troubleshooting workflows: unreachable, port conflicts, DNS failures
 
@@ -1170,7 +1211,7 @@ Three failure families dominate the troubleshooting items: unreachable networks,
 | Symptom | Likely cause | Diagnosis & fix |
 |---|---|---|
 | Container cannot reach the internet | missing default route or NAT rules on the host | check host routing and iptables -t nat -L POSTROUTING (MASQUERADE); verify the bridge gateway |
-| Outside client cannot reach the API | port not published or firewall blocking | confirm the -p 8080:8080 mapping and that no other process owns 8080 (ss -ltn) |
+| Outside client cannot reach the API | port not published or firewall blocking | confirm the -p 8080:8080 mapping and that no other process owns 8080 (ss -ltnp) |
 | docker run fails: address already in use | host port conflict | find the conflicting listener (ss -ltnp), change the host side of the mapping |
 | docker exec worker ping api fails | containers not on a shared user-defined network or no alias | docker network inspect both networks; attach with docker network connect or declare aliases |
 | Compose fails: network declared as external, but could not be found | external: true but the network does not exist | create it first: docker network create <name> |
@@ -1189,7 +1230,7 @@ Three failure families dominate the troubleshooting items: unreachable networks,
 Scenario: Acme's telemetry collector must avoid NAT overhead on a latency-sensitive gRPC dial-out stream; the rest of the stack stays isolated on bridge networks.
 
 - bridge — keeps NAT and isolation; correct for the rest of the stack, but adds the NAT overhead the collector must avoid.
-- host — shares the host's network stack with no NAT: removes isolation between container and host (Linux-only).
+- host — shares the host's network stack with no NAT: removes isolation between container and host (Linux (or Docker Desktop 4.34+ opt-in host networking; Windows containers unsupported)).
 - none — gives no network access at all; unusable for a collector that must stream data.
 - overlay — spans hosts via VXLAN; solves cross-host placement, not host-stack sharing.
 
@@ -1206,13 +1247,20 @@ Scenario: a multiple-answer item lists four statements about bridge networks; se
 - 'Bridge blocks access from containers in other networks and from outside the host' — TRUE: endpoints are isolated per network; external reachability requires published ports.
 - 'Bridge containers are reachable from the internet without published ports' — FALSE: without -p there is no inbound path.
 
-Answer: the first three are true; the fourth is false. If an option claims bridge containers are reachable without published ports, reject it.
+Answer: three statements are true and one is false. If an option claims bridge containers are reachable without published ports, reject it.
 
 </details>
 
+### Key takeaways
+
+- Bridge is the isolated default: veth pairs to a host bridge, MASQUERADE NAT outbound, published ports (-p DNAT) inbound; EXPOSE alone publishes nothing.
+- Embedded DNS (127.0.0.11) resolves names/aliases only on user-defined bridges — never on the default docker0 bridge.
+- docker network connect/disconnect attaches running containers (a --network none container can never join another network); host and none remove isolation/connectivity entirely, macvlan gives a real LAN MAC/IP, overlay spans Swarm hosts (requires swarm init; --attachable for standalone containers).
+- Compose external: true attaches to a pre-existing host network (Compose will not remove it on down); the network must exist before up.
+
 ### Subtopic breakdown
 
-#### Bridge driver internals: veth pairs, bridge, and NAT
+#### 4.3.bridge — Bridge driver internals: veth pairs, bridge, and NAT
 
 docker network create builds a software Linux bridge on the host with its own subnet (for example 10.20.30.0/24) and gateway address (.1). Every attached container receives a virtual Ethernet pair: one end lives inside the container's network namespace as eth0, the other end is plugged into the host bridge. Containers on the same bridge reach each other directly at layer 2; the bridge gateway provides the path to the host; and iptables MASQUERADE rules source-NAT outbound container traffic to the host address so containers get internet access through NAT, while DNAT rules in the DOCKER chain implement published ports (-p). The daemon's embedded DNS server at 127.0.0.11 resolves container names and aliases — but only on user-defined networks.
 Inspect the machinery on the host: ip link show type bridge lists the bridge devices Docker creates; brctl show (bridge-utils) prints bridges and their attached ports; iptables -t nat -L reveals the MASQUERADE and DNAT rules; docker network inspect reports the driver, subnet, gateway, and the attached endpoints map. These four views together answer multiple-answer items about bridge facts.
@@ -1237,9 +1285,9 @@ sudo iptables -t nat -L DOCKER -n                          # DNAT rules for publ
 ```
 > **Tip:** Bridge blocks access from containers in other networks and from outside the host unless ports are published — masquerading (NAT) covers outbound access only, never inbound reachability.
 
-#### Container attach/detach: connect and disconnect of running containers
+#### 4.3.attach — Container attach/detach: connect and disconnect of running containers
 
-Containers attach to a network at run time with docker run --network <net>; containers started without the flag sit on the default bridge (docker0), where no name resolution exists. docker network connect attaches a RUNNING container to one or more additional networks without restarting it, and docker network disconnect removes that endpoint while the container keeps running on its other networks. A container may be attached to several networks at once — the standard pattern for a service bridging two tiers — and --network-alias (or connect's --alias) adds extra names. The hard constraint: a container started with --network none can never be connected to another network.
+Containers attach to a network at run time with docker run --network <net>; containers started without the flag sit on the default bridge (docker0), where no name resolution exists. docker network connect attaches a RUNNING container to one or more additional networks without restarting it, and docker network disconnect removes that endpoint while the container keeps running on its other networks. A container may be attached to several networks at once — the standard pattern for a service bridging two tiers — and --network-alias (or connect's --alias) adds extra names. The hard constraint: a container started with --network none cannot be connected while in none mode to another network.
 The lifecycle verbs are the heart of the hands-on tasks: create makes a network; connect and disconnect move running containers; inspect reveals endpoints, subnet, and gateway; ls lists networks; prune removes every unused network in one pass. Embedded DNS names — the container name plus its aliases — resolve only among containers sharing a user-defined network.
 *Attach at run time, connect/disconnect a running container, the none constraint* (bash)
 
@@ -1276,9 +1324,9 @@ Answer: no. Containers in none mode stay isolated; connect applies to containers
 
 </details>
 
-#### Integrating with external networks: macvlan, overlay, external: true, and routing
+#### 4.3.external — Integrating with external networks: macvlan, overlay, external: true, and routing
 
-Integrating the stack with external networks means letting containers appear on — or route through — networks Docker did not create for them. Three mechanisms cover the exam's cases. macvlan gives each container a real MAC and IP address directly on the physical LAN (created with -o parent=<iface> plus subnet and gateway), so external routers and monitors resolve containers as physical hosts. overlay uses VXLAN tunnels to span containers across multiple daemon hosts — Swarm networking, always attachable. In Compose, a network declared external: true attaches services to a network that already exists on the host instead of creating one; extra_hosts adds custom hostname-to-IP mappings, and the host-gateway special value maps a hostname to the host's address. Routing differs by driver: bridge containers egress through the host's NAT, while macvlan containers appear as physical hosts.
+Integrating the stack with external networks means letting containers appear on — or route through — networks Docker did not create for them. Three mechanisms cover the exam's cases. macvlan gives each container a real MAC and IP address directly on the physical LAN (created with -o parent=<iface> plus subnet and gateway), so external routers and monitors resolve containers as physical hosts. overlay uses VXLAN tunnels to span containers across multiple daemon hosts — Swarm networking, attachable to standalone containers only with --attachable, and on any Swarm-joined host (manager-only restrictions concern Swarm service management, not attachment to an attachable overlay). In Compose, a network declared external: true attaches services to a network that already exists on the host instead of creating one; extra_hosts adds custom hostname-to-IP mappings, and the host-gateway special value maps a hostname to the host's address. Routing differs by driver: bridge containers egress through the host's NAT, while macvlan containers appear as physical hosts.
 Published ports are the simplest integration: -p creates DNAT rules that make a container port reachable on the host's address, while EXPOSE only documents listening ports. Integration order matters: create the network first (docker network create), then declare external: true — a missing network fails Compose with 'network declared as external, but could not be found'. Services sharing one external network resolve each other by service name, just like services within a single project.
 *Compose attaches to a pre-existing network with aliases and host mappings* (yaml)
 
@@ -1302,6 +1350,9 @@ networks:
 *macvlan and overlay networks on the host* (bash)
 
 ```bash
+# PREREQUISITE: overlay networks require Swarm mode on this host:
+#   docker swarm init        (once; teardown: docker swarm leave --force)
+# --attachable lets STANDALONE containers join; without it only Swarm services can.
 # macvlan: the container owns a real MAC/IP address on the physical LAN
 docker network create -d macvlan \
   --subnet 192.168.10.0/24 --gateway 192.168.10.1 -o parent=eth0 lan_net
@@ -1310,16 +1361,32 @@ docker run -d --name collector --network lan_net --ip 192.168.10.50 acme-collect
 # Verify the attached endpoint on the LAN-visible network
 docker network inspect lan_net --format '{{range $k,$v := .Containers}}{{$v.Name}} {{end}}'
 
-# overlay: VXLAN networks spanning multiple daemon hosts (Swarm); always attachable
+# overlay: VXLAN networks spanning multiple daemon hosts (Swarm); attachable to standalone containers only with --attachable, and on any Swarm-joined host (manager-only restrictions concern Swarm service management, not attachment to an attachable overlay)
 docker network create -d overlay --attachable acme-overlay
 docker network inspect acme-overlay --format '{{.Driver}}'
 ```
 > **Warning:** Order trap: the external network must exist before docker compose up — Compose fails with 'network declared as external, but could not be found' if it does not. Create it first with docker network create.
+Compose integration verbs for 4.3: network_mode: host shares the host namespace, network_mode: "service:<svc>" shares another service's namespace, and networks.<name>.internal: true creates a bridge with no external access. ipam: configures subnets at create time (the Compose equivalent of docker network create --subnet).
+*Compose network_mode + internal network* (yaml)
 
-#### Troubleshooting workflows: unreachable networks, port conflicts, and DNS failures
+```yaml
+services:
+  collector:
+    image: telegraf:1.30
+    network_mode: host   # share host netns (Linux only)
+  api:
+    image: acme-api:latest
+    networks: [backend]
+networks:
+  backend:
+    driver: bridge
+    internal: true     # no outbound NAT for members
+```
+
+#### 4.3.troubleshoot — Troubleshooting workflows: unreachable networks, port conflicts, and DNS failures
 
 Symptom-driven diagnosis covers the three failure families the exam tests. A container cannot reach the internet: check the host's default route and the MASQUERADE rules iptables -t nat -L POSTROUTING writes, and confirm the bridge gateway exists — missing NAT or routing breaks outbound access. An outside client cannot reach the API: confirm the -p host:container mapping exists (EXPOSE publishes nothing), that no other process owns the host port, and that firewalls allow the published port. docker run fails with 'address already in use': a host port conflict — find the conflicting listener and change the host side of the mapping. A name fails to resolve: confirm both containers share a user-defined network or alias — the default bridge has no embedded DNS. Network creation fails: the chosen subnet overlaps the host or LAN.
-Work symptom to cause to fix with evidence commands: docker network inspect for membership and subnet, ss -ltn for host listeners, docker compose port for mapping lookup, and getent or ping inside a container for live resolution. Each exam item gives a symptom; the accepted answer is the diagnosis that matches the cause — not a generic 'restart Docker'.
+Work symptom to cause to fix with evidence commands: docker network inspect for membership and subnet, ss -ltnp for host listeners, docker compose port for mapping lookup, and getent or ping inside a container for live resolution. Each exam item gives a symptom; the accepted answer is the diagnosis that matches the cause — not a generic 'restart Docker'.
 *Symptom-driven evidence gathering for the three failure families* (bash)
 
 ```bash
@@ -1388,14 +1455,14 @@ docker network prune -f
 
 **D4-Q8.** *(Topic 4.3 · single-choice)* Which network driver removes isolation between container and host?
 
-- A. bridge
-- B. host
+- A. overlay
+- B. bridge
 - C. none
-- D. overlay
+- D. host
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. The host driver removes isolation and shares the host's network stack (no NAT) — useful for latency-sensitive workloads but trades away isolation. Bridge (A) is the isolated default with masquerading; none (C) gives no network; overlay (D) spans hosts.
+**D.** The host driver removes isolation and shares the host's network stack (no NAT) — useful for latency-sensitive workloads but trades away isolation. Bridge (B) is the isolated default with masquerading; none (C) gives no network; overlay (A) spans hosts.
 </details>
 
 **D4-Q9.** *(Topic 4.3 · multiple-answer)* Which are correct bridge-network facts? (Select all that apply)
@@ -1407,7 +1474,7 @@ docker network prune -f
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Bridge uses masquerading for external access, published ports expose container ports, and it blocks access from other networks/outside. D is wrong — without published ports, bridge containers are not reachable from outside.
+**A, B, C.** Bridge uses masquerading for external access, published ports expose container ports, and it blocks access from other networks/outside. D is wrong — without published ports, bridge containers are not reachable from outside.
 </details>
 
 **D4-Q10.** *(Topic 4.3 · drag-and-drop)* Arrange the steps to attach a Compose service to an existing external network in correct order:
@@ -1420,21 +1487,22 @@ docker network prune -f
 
 <details>
 <summary>Answer & explanation</summary>
-**Ensure the network already exists on the host (docker network create) → Declare the network with external: true → Attach the service to that network.** Correct order: ensure the network exists → declare it with external: true → attach the service to it. If the network doesn't exist, Compose fails with a Network not found error.
+**Ensure the network already exists on the host (docker network create) → Declare the network with external: true → Attach the service to that network.** The network must EXIST before docker compose up runs against it. Declaring external:true and attaching the service are file edits that can happen any time before up — the hard requirement is creation-before-up, shown here in logical order.
 </details>
 
 **D4-Q12.** *(Topic 4.3 · matrix)* Tick the correct Docker network driver for each requirement:
 
-| Requirement | bridge | host | none | external (Compose) |
-|---|---|---|---|---|
-| Isolated default with NAT for external access |  |  |  |  |
-| Latency-sensitive: share the host's network stack |  |  |  |  |
-| No network access at all |  |  |  |  |
-| Attach to an existing network on the host |  |  |  |  |
+| Requirement | bridge | host | none | overlay | macvlan |
+|---|---|---|---|---|---|
+| Container-to-container traffic across multiple Docker hosts (Swarm) |  |  |  |  |  |
+| No network access at all (loopback only) |  |  |  |  |  |
+| Isolated default with NAT for external access |  |  |  |  |  |
+| Container appears as a physical host with its own MAC/IP on the LAN |  |  |  |  |  |
+| Share the host network stack directly (no isolation, no NAT) |  |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
-**Isolated default with NAT for external access → bridge; Latency-sensitive: share the host's network stack → host; No network access at all → none; Attach to an existing network on the host → external (Compose).** Isolated default with NAT → bridge; latency-sensitive host stack → host; no network → none; attach to existing → external (Compose).
+**Isolated default with NAT for external access → bridge; Share the host network stack directly (no isolation, no NAT) → host; No network access at all (loopback only) → none; Container appears as a physical host with its own MAC/IP on the LAN → macvlan; Container-to-container traffic across multiple Docker hosts (Swarm) → overlay.** Isolated NAT default → bridge; share host stack → host; loopback only → none; own MAC/IP on the physical LAN → macvlan; multi-host (Swarm) → overlay. (external:true is a Compose attachment to an existing network, not a driver.)
 </details>
 
 > **Summary:** Bridge networks isolate containers on a host-local software bridge with NAT for outbound access and published ports for inbound reachability; host/none/overlay/macvlan trade isolation differently. The lifecycle (create/connect/disconnect/inspect/ls/prune), DNS by service name and alias on user-defined networks, and external-network integration are the hands-on core.

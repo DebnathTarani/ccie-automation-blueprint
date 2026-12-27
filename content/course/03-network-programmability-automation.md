@@ -8,6 +8,8 @@ Modify/troubleshoot Python scripts automating Cisco APIs, automate IOS XE config
 
 ## Topic 3.1 — Modify & troubleshoot Python scripts automating Cisco APIs
 
+Mental model: every Cisco platform is REST over HTTPS with a different wrapper and a different auth handshake — map platform to SDK first, then troubleshoot by status-code layer: 401 fix credentials, 403 fix the role, 429 honor Retry-After, certificate errors fix trust. Credentials always come from the environment.
+
 This topic tests your ability to modify and troubleshoot Python scripts that automate against Cisco REST APIs using platform-specific SDKs and libraries: Cisco ACI (Cobra SDK / pyaci), Catalyst Center (catalystcentersdk), Cisco Secure Firewall Management Center (FMC), Splunk (splunk-sdk), and Catalyst SD-WAN. You must know each platform's authentication pattern, how to paginate and error-handle API calls, and how to diagnose the classic failure classes: 401/403 auth errors, TLS certificate-validation failures, timeouts, token expiry, and rate limiting (HTTP 429). Items are scenario-driven single-choice and multiple-answer questions plus matrix matching in Module 1, and hands-on script-repair tasks in Module 2.
 
 *Why it matters:* Domain 3 is 25% of the exam and this topic is its entry point: v1.2 explicitly added Splunk and Catalyst SD-WAN to the API target list, so expect both new-platform matching items and Module 2 tasks that ask you to fix broken auth, rate-limit, or certificate logic in an existing script.
@@ -15,14 +17,15 @@ This topic tests your ability to modify and troubleshoot Python scripts that aut
 ### Key concepts
 
 - **Cisco ACI (Cobra SDK / pyaci)** — ACI is automated through the APIC REST API. Cobra is the low-level Python SDK whose objects mirror the ACI management information tree (MOs); pyaci wraps the same API with a simpler, config-driven interface. Both authenticate against the APIC and then issue config requests to tenants, bridge domains, VLANs, and contracts. *(tool: cobra / pyaci)*
-- **APIC session authentication** — Cobra logs in with a signature-based session: the client computes a signature from username, password, and API version; the APIC returns a session cookie. Expired sessions or wrong credentials fail with 401 until you log in again.
+- **APIC session authentication** — Cobra password login uses LoginSession (aaaLogin), and the APIC returns a session cookie; certificate auth instead uses CertSession with per-request signatures. Expired sessions or wrong credentials fail with 401 until you log in again.
 - **catalystcentersdk** — A Python library wrapping all Catalyst Center REST APIs. It reads host/credential values from environment variables, refreshes the token automatically when invalid, and handles rate-limit responses for you. *(tool: catalystcentersdk)*
-- **Cisco Secure Firewall Management Center (FMC)** — FMC exposes REST APIs for firewall policy and object management. Authentication posts to /api/fmc_platform/v1/auth/generatetoken, returning X-auth-access-token and X-auth-domain-token headers that every subsequent call must carry. There is no wrapper SDK — scripts use Python requests directly. *(tool: requests)*
+- **Cisco Secure Firewall Management Center (FMC)** — FMC exposes REST APIs for firewall policy and object management. Authentication posts to /api/fmc_platform/v1/auth/generatetoken, returning X-auth-access-token and X-auth-refresh-token headers (subsequent calls carry the access token) plus DOMAIN_UUID for the URL path, that every subsequent call must carry. There is no official Cisco Python SDK (Cisco examples use requests; third-party wrappers such as fmcapi exist) — scripts use Python requests directly. *(tool: requests)*
 - **Splunk Enterprise SDK for Python** — splunk-sdk provides a client object you log into with username/password (or a token), then use to run searches, poll async jobs, and read results or events. Searches over large indexes are paginated — you page through results rather than assuming one response holds everything. *(tool: splunk-sdk)*
-- **Catalyst SD-WAN APIs** — Catalyst SD-WAN (vSmart-orchestrated, managed by the SD-WAN Manager; CloudExpress/vManager-era tooling is its ancestor) exposes REST APIs under /dataservice for devices, policies, and templates. Since release 20.18 clients authenticate with a generated API key/JWT token: POST /dataservice/client/token returns an XSRF token; every call carries Bearer + X-XSRF-TOKEN headers. Network as Code (Domain 2 topic 2.9) drives the same infrastructure declaratively. *(tool: requests / NaC)*
+- **Catalyst SD-WAN APIs** — Catalyst SD-WAN (vSmart-orchestrated, managed by the SD-WAN Manager; the vManage-era tooling is its ancestor) exposes REST APIs under /dataservice for devices, policies, and templates. Since release 20.18 clients authenticate with a generated API key/JWT token: GET /dataservice/client/token returns the XSRF token (API-key/session flows; JWT login returns a csrf claim directly); XSRF is required on state-changing calls, GETs use Bearer/session alone headers. Network as Code (Domain 2 topic 2.9) drives the same infrastructure declaratively. *(tool: requests / NaC)*
 - **HTTP status codes as a troubleshooting map** — 401 Unauthorized means missing/expired credentials or session; 403 Forbidden means authenticated but the role lacks permission; 429 Too Many Requests means the platform's rate limit was exceeded. Classifying the status before changing code is the core troubleshooting skill this topic tests.
 - **Certificate validation & timeouts** — Python requests defaults to verify=True; controllers often present self-signed certificates, so scripts must point verify at a CA bundle instead of disabling TLS. Read timeouts occur when the API is slow or the poll interval is too aggressive — set explicit timeout values and bounded retries rather than letting calls hang.
 - **Pagination & large result sets** — ACI class queries, Catalyst Center site/list APIs, and Splunk searches can return far more rows than a single response. Recognize pagination (query parameters, result cursors, offset/count) and loop until exhausted instead of processing only the first page.
+- **REST authentication patterns (60-second primer)** — Bearer = send a token in the Authorization header. Basic = username:password base64 (only over TLS). Cookie/session = server sets a cookie at login; later calls present it. XSRF token = anti-CSRF value fetched from a token endpoint and echoed in a header on mutating calls. Status codes: 401 = not authenticated (fix credentials), 403 = authenticated but not authorized (fix the role), 429 = rate-limited (honor Retry-After).
 
 ### Installation & setup — Cisco ACI — Cobra SDK (acicobra + acimodel)
 
@@ -123,7 +126,7 @@ python3 -c "import splunklib.client; print('splunk-sdk OK')"
 python3 -m pip install requests
 ```
 
-*Secure FMC has no wrapper SDK — its generatetoken access+domain token pair is automated directly with requests. The same library drives Catalyst SD-WAN Manager /dataservice calls in raw scripts.*
+*Secure FMC has no wrapper SDK — its generatetoken access+refresh token pair is automated directly with requests (no official Cisco SDK; third-party wrappers exist). The same library drives Catalyst SD-WAN Manager /dataservice calls in raw scripts.*
 
 2. **Verify**
 
@@ -151,22 +154,37 @@ python3 -c "from catalystwan.session import create_manager_session; print('catal
 *create_manager_session is the documented session entry point.*
 
 
+### Installation & setup — Environment variables — platform endpoints & credentials (3.1)
+
+1. **Export every variable the 3.1 snippets read**
+
+```bash
+export APIC_USERNAME=admin APIC_PASSWORD='<from vault>'
+export CATALYST_CENTER_BASE_URL=https://dnac.acme.example CATALYST_CENTER_USERNAME=apiuser CATALYST_CENTER_PASSWORD='<from vault>' CATALYST_CENTER_VERIFY=/path/to/ca-bundle.pem
+export FMC_HOST=fmc.acme.example FMC_USER=apiuser FMC_PASSWORD='<from vault>' FMC_CA_BUNDLE=/path/to/ca-bundle.pem
+export SPLUNK_HOST=splunk.acme.example SPLUNK_USER=apiuser SPLUNK_PASSWORD='<from vault>'
+export SDWAN_MANAGER=https://sdwan-manager.acme.example SDWAN_APIKEY='<from profile>' SDWAN_USERNAME=apiuser SDWAN_PASSWORD='<from vault>'
+```
+
+*SDWAN_MANAGER includes https:// (raw requests snippets build URLs from it directly); FMC_HOST is a bare hostname (snippets prepend https://). Never commit real passwords - inject from a secret store at runtime.*
+
+
 ### How it works: one REST surface per platform, one auth pattern per SDK
 
 Every platform in this topic speaks REST over HTTPS; the difference is who wraps it. Cobra/pyaci wrap ACI's APIC API, catalystcentersdk wraps Catalyst Center, splunk-sdk wraps Splunk, and FMC and Catalyst SD-WAN are automated directly with Python requests against their documented endpoints. The exam expects you to map platform → library and then modify the auth, pagination, and error-handling logic inside scripts.
 **Platform → SDK mapping (the matrix item type in D3-Q3)**
 
-| Platform | Auth pattern | SDK / library | Typical calls |
-|---|---|---|---|
-| Cisco ACI (APIC) | Signature-based session cookie | Cobra SDK / pyaci | MO config requests (tenants, BDs, VLANs) |
-| Catalyst Center | Token from env-var creds; auto refresh | catalystcentersdk | site.get_site(), device/template APIs |
-| Secure Firewall FMC | generatetoken → access + domain token pair | requests (no SDK) | /api/fmc_platform, /api/fmc_config |
-| Splunk Enterprise | username/password or token login | splunk-sdk | search jobs, events, indexes |
-| Catalyst SD-WAN | API key (20.18+) → Bearer + XSRF token | requests / NaC | /dataservice devices, policies, templates |
-- ACI: signature-based login; the APIC returns a session cookie every later request carries.
+| Platform | Auth pattern | SDK / library | Typical calls | Operational behaviors / traps |
+|---|---|---|---|---|
+| Cisco ACI (APIC) | LoginSession password auth (session cookie); CertSession for certificate auth | Cobra SDK / pyaci | MO config requests (tenants, BDs, VLANs) | Builds MIT managed objects (e.g. fvTenant, fvBD); expired APIC cookie → 401 until re-login |
+| Catalyst Center | Token from env-var creds; auto refresh | catalystcentersdk | site.get_site(), device/template APIs | Auto-refreshes expired tokens and retries 429 rate-limit responses (built into the SDK) |
+| Secure Firewall FMC | generatetoken → access + refresh token pair | requests (no SDK) | /api/fmc_platform, /api/fmc_config | Access token on every call; both tokens only at the refreshtoken call; DOMAIN_UUID goes in the URL path |
+| Splunk Enterprise | username/password or token login | splunk-sdk | search jobs, events, indexes | Async search jobs (exec_mode="normal" (async)): poll job.is_done() with a sleep between checks, then paginate results with count/offset |
+| Catalyst SD-WAN | API key (20.18+) → Bearer + XSRF token | requests / NaC | /dataservice devices, policies, templates | Mutating POST/PUT/DELETE calls require Bearer/API-key auth plus the X-XSRF-TOKEN header |
+- ACI: LoginSession password login (CertSession for certificate auth); the APIC returns a session cookie every later request carries.
 - Catalyst Center: catalystcentersdk reads env-var credentials, refreshes tokens, retries rate limits automatically.
-- FMC: generatetoken returns access + domain token headers; both ride on every call.
-- Splunk: client.login() then service.search(); results() paginates through events.
+- FMC: generatetoken returns access + refresh token headers; the access token rides on every call, the refresh token only at the refreshtoken endpoint.
+- Splunk: client.connect(...) then jobs.create(exec_mode="normal"); poll is_done(); results paginate via JSONResultsReader.
 - Catalyst SD-WAN (20.18+): API key from My profile → Bearer header; POST /dataservice/client/token returns the XSRF token.
 
 ### Step-by-step workflow: modifying & troubleshooting an API script
@@ -185,73 +203,91 @@ Real, runnable-shaped code for each platform. Note the auth pattern each script 
 
 ```python
 import os
-from catalystcentersdk import CatalystCenter
+from catalystcentersdk import CatalystCenterAPI
 
-cc = CatalystCenter()  # reads host/creds from env vars; refreshes tokens + handles 429s
-sites = cc.site.get_site()
-for site in sites:
-    print(site['name'], site['siteId'])
-# Pagination: list-style APIs return pages — keep calling with the page params
-# until the SDK reports no further pages before processing 'sites'.
+cc = CatalystCenterAPI()  # reads CATALYST_CENTER_* env vars; auto-refreshes tokens, retries 429s
+offset, limit = 1, 500
+while True:  # list APIs paginate with limit/offset until a short page returns
+    sites = cc.site.get_site(limit=limit, offset=offset).response
+    for site in sites:
+        print(site.name, site.id)
+    if len(sites) < limit:
+        break
+    offset += limit
 ```
-*ACI with Cobra — signature-based login, then a config request* (python)
+*ACI with Cobra — LoginSession password auth, then a config request* (python)
 
 ```python
+import os
 import cobra.mit.session
 import cobra.mit.access
 from cobra.mit.request import ConfigRequest
-from cobra.mo.fv import BD
+from cobra.model.fv import BD
 
-session = cobra.mit.session.MitSession('https://apic.acme.example', 'admin', 'Secret123')
+# Password login: LoginSession performs aaaLogin and the APIC returns a session
+# cookie (APIC-cookie) carried on later requests. Certificate auth instead uses
+# CertSession(certDn, privateKey) with per-request signatures.
+session = cobra.mit.session.LoginSession(
+    'https://apic.acme.example', os.environ['APIC_USERNAME'], os.environ['APIC_PASSWORD'])
 directory = cobra.mit.access.MoDirectory(session)
-directory.login()  # computes signature; APIC returns session cookie
+directory.login()
 
-bd = BD()
-bd.parent = 'uni/tn-AcmeProd'
-bd.name = 'BD-VoIP'
-bd.vlanScope = 'static'
-directory.commit(ConfigRequest(bd))  # stale cookie -> 401 -> log in again
+tenant = directory.lookupByDn('uni/tn-AcmeProd')
+bd = BD(tenant, name='BD-VoIP', vlanScope='static')  # parent MO goes in the constructor
+cr = ConfigRequest()
+cr.addMo(bd)
+directory.commit(cr)  # expired cookie (401) -> session.refresh()/re-login, then retry
 ```
-*Secure FMC — token pair via requests, carried on every call* (python)
+*Secure FMC — generatetoken returns access+refresh tokens in response headers* (python)
 
 ```python
 import os
 import requests
 
 FMC = os.environ['FMC_HOST']
+CA = os.environ.get('FMC_CA_BUNDLE', True)  # CA bundle path; never verify=False
 auth = requests.post(
     f'https://{FMC}/api/fmc_platform/v1/auth/generatetoken',
     auth=(os.environ['FMC_USER'], os.environ['FMC_PASSWORD']),
-    headers={'Content-Type': 'application/json'},
-    verify=os.environ.get('FMC_CA_BUNDLE', True),
-    timeout=15,
-)
+    verify=CA, timeout=15,
+)  # 204 No Content: the tokens arrive in RESPONSE headers, not a body
 auth.raise_for_status()
-hdrs = {
-    'X-auth-access-token': auth.headers['X-auth-access-token'],
-    'X-auth-domain-token': auth.headers['X-auth-domain-token'],
-}
+hdrs = {'X-auth-access-token': auth.headers['X-auth-access-token']}
+domain_uuid = auth.headers['DOMAIN_UUID']  # goes in the URL path, not a request header
+# The companion header is X-auth-refresh-token: send BOTH tokens to
+# POST /api/fmc_platform/v1/auth/refreshtoken (30-min access TTL, max 3 refreshes)
+# to mint a new pair instead of re-posting credentials.
 objects = requests.get(
     f'https://{FMC}/api/fmc_config/v1/domain/{domain_uuid}/object/hosts',
-    headers=hdrs, timeout=15,
+    headers=hdrs, verify=CA, timeout=15,
 )
 objects.raise_for_status()
 ```
-*Splunk — login, async search job, paginated results* (python)
+*Splunk — connect, async search job (exec_mode=normal), paginated JSON results* (python)
 
 ```python
+import os
+import time
 import splunklib.client as client
+import splunklib.results as results
 
-service = client.login(
-    host='splunk.acme.example', port=8089,
+service = client.connect(
+    host=os.environ['SPLUNK_HOST'], port=8089,
     username=os.environ['SPLUNK_USER'], password=os.environ['SPLUNK_PASSWORD'],
+    autologin=True,
 )
-job = service.search('index=netops sourcetype=cisco:ios severity=ERROR', exec_mode='async')
-while not job.done():
-    job.refresh()  # poll until the job finishes
-for event in job.results(count=500, offset=0):
-    # results() paginates: request count/offset windows until exhausted
-    print(event['_time'], event['message'])
+job = service.jobs.create('search index=netops sourcetype=cisco:ios BGP', exec_mode='normal')
+while not job.is_done():
+    time.sleep(0.5)  # exec_mode='normal' runs async; 'async' is not a valid value
+offset, count = 0, 500
+while True:  # results() paginates; dicts come from JSONResultsReader, not the raw stream
+    reader = results.JSONResultsReader(job.results(output_mode='json', count=count, offset=offset))
+    batch = [row for row in reader if isinstance(row, dict)]
+    if not batch:
+        break
+    for event in batch:
+        print(event.get('_time'), event.get('_raw'))
+    offset += count
 ```
 *Catalyst SD-WAN Manager — API key (20.18+) + XSRF token against /dataservice endpoints* (python)
 
@@ -310,50 +346,61 @@ Answer: keep the script on catalystcentersdk with env-var credentials and rely o
 <details>
 <summary>Worked example 2 — matrix: which SDK for which platform</summary>
 
-Scenario → Reasoning → Answer. The exam asks you to tick the SDK for ACI, Catalyst Center, Splunk, and Secure FMC. Reason each row by auth mechanics: ACI's signature session lives in Cobra/pyaci; Catalyst Center's env-var creds + auto refresh live in catalystcentersdk; Splunk's job/event model lives in splunk-sdk; FMC has no wrapper SDK, so its generatetoken access+domain token pair is automated directly with requests.
+Scenario → Reasoning → Answer. The exam asks you to tick the SDK for ACI, Catalyst Center, Splunk, and Secure FMC. Reason each row by auth mechanics: ACI's signature session lives in Cobra/pyaci; Catalyst Center's env-var creds + auto refresh live in catalystcentersdk; Splunk's job/event model lives in splunk-sdk; FMC has no wrapper SDK, so its generatetoken access+refresh token pair is automated directly with requests (no official Cisco SDK; third-party wrappers exist).
 
 Answer: r1 ACI → Cobra/pyaci; r2 Catalyst Center → catalystcentersdk; r3 Splunk → splunk-sdk; r4 Secure FMC → FMC REST API via requests (matches D3-Q3 exactly).
 
 </details>
 
+### Key takeaways
+
+- Platform-to-SDK map: ACI Cobra/pyaci, Catalyst Center catalystcentersdk, Splunk splunk-sdk, Secure FMC and Catalyst SD-WAN Manager via requests (or catalystwan).
+- Auth handshakes differ per platform: APIC session cookie (LoginSession/CertSession), Catalyst Center env-var token with auto-refresh and 429 handling, FMC access+refresh tokens in response headers with DOMAIN_UUID in the URL, SD-WAN XSRF token on mutating calls.
+- Troubleshoot by layer: 401 credentials, 403 role/RBAC, 429 rate limit (honor Retry-After), TLS errors fix the CA bundle (never verify=False), timeouts get explicit budgets.
+- Paginate with the real parameters (limit/offset, count/offset) and read responses as the SDK structures them (.response envelope, typed objects, JSONResultsReader) — never assume dict shapes.
+
 ### Subtopic breakdown
 
 #### Cisco ACI (APIC) — Cobra SDK & pyaci
 
-ACI is automated through the APIC's REST API, and the exam's two Python surfaces are Cobra (Cisco's official low-level SDK) and pyaci (a lighter alternative binding, published on PyPI as cisco-pyaci). Cobra's objects mirror the ACI management information tree: tenants, bridge domains, VLAN pools, and contracts are modeled as MO classes such as fvTenant, fvBD, and fvVLAN, so a script builds an MO, sets its properties, and commits it with a ConfigRequest. Authentication is signature-based: MitSession computes a signature from the username, password, and API version, the APIC replies with a session cookie, and every later request carries that cookie — an expired cookie fails with 401 until you log in again.
+ACI is automated through the APIC's REST API, and the exam's two Python surfaces are Cobra (Cisco's official low-level SDK) and pyaci (a lighter alternative binding, published on PyPI as cisco-pyaci). Cobra's objects mirror the ACI management information tree: tenants, bridge domains, VLAN pools, and contracts are modeled as MO classes such as fvTenant, fvBD, and fvVLAN, so a script builds an MO, sets its properties, and commits it with a ConfigRequest. Authentication is LoginSession password login (aaaLogin); the APIC replies with a session cookie (certificate deployments use CertSession instead), and every later request carries that cookie — an expired cookie fails with 401 until you log in again.
 Troubleshooting follows the status-code layer map: 401 means missing or expired credentials/session (re-login), 403 means authenticated but the role lacks permission (fix the RBAC role — retrying won't help), and overload calls need explicit timeouts with bounded retries rather than letting requests hang. Large class queries can return more rows than a single response, so recognize pagination parameters and loop until exhausted instead of processing only the first page. Certificates are usually self-signed on the APIC, so point verify at a CA bundle rather than disabling TLS validation, and after any fix GET the created MO back to prove the change landed.
-*Cobra — signature-based login, config commit, and stale-session recovery* (python)
+*Cobra — LoginSession password auth, config commit, stale-session recovery* (python)
 
 ```python
+import os
 import cobra.mit.session
 import cobra.mit.access
+import cobra.mit.request
 from cobra.mit.request import ConfigRequest
-from cobra.mo.fv import BD
+from cobra.model.fv import BD
 
-session = cobra.mit.session.MitSession('https://apic.acme.example', 'admin', 'Secret123')
+session = cobra.mit.session.LoginSession(
+    'https://apic.acme.example', os.environ['APIC_USERNAME'], os.environ['APIC_PASSWORD'])
 directory = cobra.mit.access.MoDirectory(session)
-directory.login()                        # signature-based auth -> session cookie
+directory.login()  # password login -> APIC-cookie session (cert auth uses CertSession)
 
-bd = BD()
-bd.parent = 'uni/tn-AcmeProd'            # tenant DN in the MIT
-bd.name = 'BD-Branch'
-bd.vlanScope = 'static'
-directory.commit(ConfigRequest(bd))      # config request against the APIC
+tenant = directory.lookupByDn('uni/tn-AcmeProd')
+bd = BD(tenant, name='BD-Branch', vlanScope='static')
+cr = ConfigRequest()
+cr.addMo(bd)
+directory.commit(cr)
 
-# Troubleshooting stale sessions: a 401 means the cookie expired -- log in again.
+# Troubleshooting stale sessions: an expired cookie fails with RestError httpCode 401.
 try:
-    bridge_domains = directory.lookupByClass('fvBD')   # class query -> MO list
-except Exception as err:
-    if '401' in str(err):
-        directory.login()                  # re-authenticate, then retry
-        bridge_domains = directory.lookupByClass('fvBD')
+    bridge_domains = directory.lookupByClass('fvBD')
+except cobra.mit.request.RestError as err:
+    if err.httpCode != 401:
+        raise
+    session.refresh()  # re-validate the session, then retry the query
+    bridge_domains = directory.lookupByClass('fvBD')
 for mo in bridge_domains:
     print(mo.name)
 ```
 <details>
 <summary>Exam tip — the ACI row of the platform→SDK matrix</summary>
 
-Scenario → Reasoning → Answer. A matrix item lists ACI alongside Catalyst Center, Splunk, and Secure FMC and asks which library automates each. Reasoning by auth mechanics: ACI's signature-based session lives in Cobra (official SDK) or pyaci (PyPI package cisco-pyaci); Catalyst Center's env-var credentials plus auto token refresh live in catalystcentersdk; Splunk's job/event model lives in splunk-sdk; Secure FMC has no wrapper SDK and is automated with requests against its REST API.
+Scenario → Reasoning → Answer. A matrix item lists ACI alongside Catalyst Center, Splunk, and Secure FMC and asks which library automates each. Reasoning by auth mechanics: ACI's LoginSession/CertSession auth lives in Cobra (official SDK) or pyaci (PyPI package cisco-pyaci); Catalyst Center's env-var credentials plus auto token refresh live in catalystcentersdk; Splunk's job/event model lives in splunk-sdk; Secure FMC has no wrapper SDK and is automated with requests against its REST API.
 
 Answer: ACI → Cobra SDK / pyaci — the single-choice answer whenever the item asks which library wraps the APIC API.
 
@@ -367,25 +414,33 @@ Troubleshooting maps cleanly: missing environment variables raise an AccessToken
 
 ```python
 import os
-from catalystcentersdk import CatalystCenter
+from catalystcentersdk import CatalystCenterAPI
 
 # The SDK pulls host/credentials from environment variables automatically:
 #   CATALYST_CENTER_BASE_URL, CATALYST_CENTER_USERNAME, CATALYST_CENTER_PASSWORD,
 #   CATALYST_CENTER_VERSION, CATALYST_CENTER_VERIFY, CATALYST_CENTER_WAIT_ON_RATE_LIMIT
-cc = CatalystCenter()            # token generated from env creds; refreshed when invalid
+cc = CatalystCenterAPI()  # token generated from env creds; refreshed when invalid
 
-sites = cc.site.get_site()       # list APIs are paginated -- keep calling with the
-for site in sites:               # page parameters until no further page is reported
-    print(site['name'], site['siteId'])
+# Responses are envelopes: .response holds the list, items are objects (not dicts).
+offset, limit = 1, 500
+while True:
+    sites = cc.site.get_site(limit=limit, offset=offset).response
+    for site in sites:
+        print(site.name, site.id)
+    if len(sites) < limit:
+        break
+    offset += limit
 
 # Rate-limit (429) responses are handled by the SDK itself; missing env
 # credentials raise an AccessTokenError -- both are documented behavior.
+# With a self-signed controller cert, construct explicitly with
+# CatalystCenterAPI(verify='/path/to/ca-bundle.pem') instead of verify=False.
 ```
 
 #### Secure Firewall FMC — REST API driven with requests
 
-Cisco Secure Firewall Management Center exposes REST APIs for firewall policy and object management under /api/fmc_platform (authentication, domains) and /api/fmc_config (objects, policies). There is no wrapper SDK — scripts automate FMC with Python requests directly. Authentication posts to /api/fmc_platform/v1/auth/generatetoken with HTTP basic auth and returns two response headers: X-auth-access-token and X-auth-domain-token. Every subsequent call must carry both headers, and the domain UUID from the auth response identifies the FMC domain you operate in. Because FMC commonly presents a self-signed certificate, scripts point verify at a CA bundle instead of disabling TLS, set explicit timeouts, and use bounded retries rather than letting calls hang.
-*FMC — generatetoken token pair carried on every call, CA-bundle trust, timeouts* (python)
+Cisco Secure Firewall Management Center exposes REST APIs for firewall policy and object management under /api/fmc_platform (authentication, domains) and /api/fmc_config (objects, policies). There is no official Cisco Python SDK (Cisco examples use requests; third-party wrappers such as fmcapi exist) — scripts automate FMC with Python requests directly. Authentication posts to /api/fmc_platform/v1/auth/generatetoken with HTTP basic auth and returns two response headers: X-auth-access-token and X-auth-refresh-token. Every subsequent call must carry both headers, and the domain UUID from the auth response identifies the FMC domain you operate in. Because FMC commonly presents a self-signed certificate, scripts point verify at a CA bundle instead of disabling TLS, set explicit timeouts, and use bounded retries rather than letting calls hang.
+*FMC — generatetoken access+refresh token pair, CA-bundle trust, timeouts* (python)
 
 ```python
 import os
@@ -396,55 +451,56 @@ CA = os.environ['FMC_CA_BUNDLE']          # trust bundle; never verify=False
 auth = requests.post(
     f'https://{FMC}/api/fmc_platform/v1/auth/generatetoken',
     auth=(os.environ['FMC_USER'], os.environ['FMC_PASSWORD']),
-    headers={'Content-Type': 'application/json'},
     verify=CA, timeout=15,
-)
+)  # 204: X-auth-access-token + X-auth-refresh-token + DOMAIN_UUID in response headers
 auth.raise_for_status()
-hdrs = {
-    'X-auth-access-token': auth.headers['X-auth-access-token'],
-    'X-auth-domain-token': auth.headers['X-auth-domain-token'],
-}
-rules = requests.get(
-    f'https://{FMC}/api/fmc_config/v1/domain/{os.environ["FMC_DOMAIN_UUID"]}'
-    '/policy/accessrules',
+hdrs = {'X-auth-access-token': auth.headers['X-auth-access-token']}
+domain_uuid = auth.headers['DOMAIN_UUID']
+# Access rules live under a policy container, not directly under the domain:
+#   /api/fmc_config/v1/domain/{uuid}/policy/accesspolicies/{container}/accessrules
+# (look up the policy's container UUID first). Host objects are simpler:
+hosts = requests.get(
+    f'https://{FMC}/api/fmc_config/v1/domain/{domain_uuid}/object/hosts',
     headers=hdrs, verify=CA, timeout=15,
 )
-rules.raise_for_status()   # 401 -> re-generate token; 403 -> role lacks permission
+hosts.raise_for_status()   # 401 -> refresh/re-generate token; 403 -> role lacks permission
 ```
-> **Warning:** A script that carries only one of the two tokens (or forgets the domain UUID) gets rejected even with valid credentials — the access+domain token pair is the FMC auth pattern the exam tests. And classify before fixing: 401 is credentials/session, 403 is RBAC, 429 is rate limiting.
+> **Warning:** A script that sends the wrong token header (or forgets the domain UUID in the URL path) fails even with valid credentials — the access token on every call, the refresh token only at the refreshtoken endpoint, and DOMAIN_UUID in the path are the FMC auth pattern the exam tests. And classify before fixing: 401 is credentials/session, 403 is RBAC, 429 is rate limiting.
 
 #### Splunk — splunk-sdk (search jobs & paginated results)
 
-splunk-sdk is Splunk's official Python SDK wrapping the Splunk platform REST API: splunklib.client exposes the Service object that logs in with username/password or a bearer token (client.connect with autologin=True), then submits searches, polls async jobs, and reads results or events. The session token is valid for roughly an hour and is refreshed on every call. Searches over large indexes run as jobs — submit with exec_mode='async', poll job.refresh() until job.done(), then read events with job.results(count, offset): results are paginated, so loop through count/offset windows until exhausted instead of assuming one response holds everything.
+splunk-sdk is Splunk's official Python SDK wrapping the Splunk platform REST API: splunklib.client exposes the Service object that logs in with username/password or a bearer token (client.connect with autologin=True), then submits searches, polls async jobs, and reads results or events. The session token is valid for roughly an hour and is refreshed on every call. Searches over large indexes run as jobs — submit with exec_mode='normal' (asynchronous), poll job.is_done() with a sleep between checks, then read events with job.results(count, offset): results are paginated, so loop through count/offset windows until exhausted instead of assuming one response holds everything.
 Troubleshooting: 401 means bad credentials or an expired session key (re-login), timeouts come from over-aggressive polling or slow searches (set explicit timeouts and bounded retry), and pagination bugs show up as scripts that only process the first chunk — recognize the count/offset pattern and keep requesting windows until the SDK returns nothing. Logging in with a bearer token instead of username/password is the documented best practice because it avoids re-login when the session token expires mid-batch. Large result sets are the norm here — paging is part of the SDK's contract, not an optional optimization.
 *splunk-sdk — login, async search job, paginated results loop* (python)
 
 ```python
 import os
+import time
 import splunklib.client as client
+import splunklib.results as results
 
 service = client.connect(
-    host='splunk.acme.example', port=8089,
-    username=os.environ['SPLUNK_USER'],
-    password=os.environ['SPLUNK_PASSWORD'],
+    host=os.environ['SPLUNK_HOST'], port=8089,
+    username=os.environ['SPLUNK_USER'], password=os.environ['SPLUNK_PASSWORD'],
     autologin=True,
 )
-job = service.search('index=netops sourcetype=cisco:ios "BGP"', exec_mode='async')
-while not job.done():
-    job.refresh()                      # poll until the search job finishes
+job = service.jobs.create('search index=netops sourcetype=cisco:ios "BGP"', exec_mode='normal')
+while not job.is_done():
+    time.sleep(0.5)  # poll until the async ('normal' mode) job finishes
 offset, count = 0, 500
-while True:                            # results() paginates count/offset windows
-    events = job.results(count=count, offset=offset)
-    if not events:
+while True:  # wrap results in JSONResultsReader and page with count/offset
+    reader = results.JSONResultsReader(job.results(output_mode='json', count=count, offset=offset))
+    batch = [row for row in reader if isinstance(row, dict)]
+    if not batch:
         break
-    for event in events:
-        print(event['_time'], event['message'])
+    for event in batch:
+        print(event.get('_time'), event.get('_raw'))
     offset += count
 ```
 
 #### Catalyst SD-WAN — SD-WAN Manager REST API
 
-Catalyst SD-WAN (vSmart-orchestrated, managed by the SD-WAN Manager; the CloudExpress/vManager-era tooling is its ancestor) exposes REST APIs under /dataservice for devices, policies, and templates. Since release 20.18 clients authenticate with a generated API key/JWT token: create it under My profile → API token, then every call carries Authorization: Bearer <key>. POST /dataservice/client/token returns an XSRF token whose plain-string body rides on later calls as the X-XSRF-TOKEN header. Cisco's Catalyst WAN SDK (catalystwan on PyPI) wraps this pattern: ManagerSession extends requests.Session with authentication and a built-in request limiter that keeps concurrent requests down, avoiding HTTP 503/429 overload.
+Catalyst SD-WAN (vSmart-orchestrated, managed by the SD-WAN Manager; the the vManage-era tooling is its ancestor) exposes REST APIs under /dataservice for devices, policies, and templates. Since release 20.18 clients authenticate with a generated API key/JWT token: create it under My profile → API token, then every call carries Authorization: Bearer <key>. POST /dataservice/client/token returns an XSRF token whose plain-string body rides on later calls as the X-XSRF-TOKEN header. Cisco's Catalyst WAN SDK (catalystwan on PyPI) wraps this pattern: ManagerSession extends requests.Session with authentication and a built-in request limiter that keeps concurrent requests down, avoiding HTTP 503/429 overload.
 Troubleshooting: 401 means the API key was revoked or expired, 403 means the role lacks permission, and rejected POSTs usually mean the XSRF token header is missing or the key predates the 20.18 token flow. Verify the inventory read returns the full device list before declaring the script healthy. Network as Code (Domain 2 topic 2.9) drives the same infrastructure declaratively, and v1.2 added Catalyst SD-WAN (and Splunk) to this topic's target list — so expect at least one matrix or single-choice item naming them alongside ACI, Catalyst Center, Splunk, and Secure FMC.
 *Catalyst WAN SDK — ManagerSession against /dataservice endpoints* (python)
 
@@ -454,16 +510,19 @@ from catalystwan.session import create_manager_session
 
 # pip install catalystwan -- Cisco's Catalyst WAN SDK wraps the SD-WAN Manager
 # REST API (/dataservice) with auth and a built-in request limiter.
+# create_manager_session(username/password) performs form-based session login
+# (j_security_check -> JSESSIONID cookie -> GET /dataservice/client/token ->
+# X-XSRF-TOKEN) under the hood; raw scripts may instead use an API key or JWT.
 with create_manager_session(
-    url=os.environ['SDWAN_MANAGER'],       # Manager URL (cloud or on-prem)
+    url=os.environ['SDWAN_MANAGER'],       # Manager URL incl. https:// (cloud or on-prem)
     username=os.environ['SDWAN_USERNAME'],
     password=os.environ['SDWAN_PASSWORD'],
 ) as session:
-    devices = session.api.devices.get()    # /dataservice/device inventory
+    devices = session.api.devices.get()    # /dataservice/device inventory (typed objects)
     for device in devices:
-        print(device['hostName'], device['state'])
+        print(device.hostName, device.state)
 ```
-> **Warning:** The broken-script scenario: a legacy script still uses username/password basic auth against a 20.18+ Manager. The correct fix is the API key (Bearer) + XSRF token pair — not disabling TLS or hardcoding credentials.
+> **Warning:** The broken-script scenario: a legacy script still uses username/password form-based session login against a 20.18+ Manager. The correct fix is the API key (Bearer) + XSRF token pair — not disabling TLS or hardcoding credentials.
 
 
 ### Hands-on lab task (Module 2 style)
@@ -474,30 +533,29 @@ with create_manager_session(
 import os
 import time
 import requests
-from catalystcentersdk import CatalystCenter
+from catalystcentersdk import CatalystCenterAPI
 
 FMC = os.environ['FMC_HOST']
 CA = os.environ.get('FMC_CA_BUNDLE', True)  # trust bundle, never verify=False
 
 def catalyst_center_sites():
-    cc = CatalystCenter()  # creds from env vars; SDK refreshes tokens + handles 429s
-    return cc.site.get_site()
+    cc = CatalystCenterAPI()  # creds from env vars; SDK refreshes tokens + handles 429s
+    return cc.site.get_site(limit=500, offset=1).response
 
-def fmc_token():
+def fmc_session():
     auth = requests.post(
         f'https://{FMC}/api/fmc_platform/v1/auth/generatetoken',
         auth=(os.environ['FMC_USER'], os.environ['FMC_PASSWORD']),
-        headers={'Content-Type': 'application/json'},
         verify=CA, timeout=15,
-    )
+    )  # 204: access+refresh tokens and DOMAIN_UUID arrive as response headers
     auth.raise_for_status()
-    return {'X-auth-access-token': auth.headers['X-auth-access-token'],
-            'X-auth-domain-token': auth.headers['X-auth-domain-token']}
+    hdrs = {'X-auth-access-token': auth.headers['X-auth-access-token']}
+    return hdrs, auth.headers['DOMAIN_UUID']
 
-def fmc_hosts(hdrs):
+def fmc_hosts(hdrs, domain_uuid):
     for attempt in range(3):
         resp = requests.get(
-            f'https://{FMC}/api/fmc_config/v1/domain/{os.environ["FMC_DOMAIN_UUID"]}/object/hosts',
+            f'https://{FMC}/api/fmc_config/v1/domain/{domain_uuid}/object/hosts',
             headers=hdrs, verify=CA, timeout=15,
         )
         if resp.status_code == 429:
@@ -509,7 +567,8 @@ def fmc_hosts(hdrs):
 
 if __name__ == '__main__':
     sites = catalyst_center_sites()
-    hosts = fmc_hosts(fmc_token())
+    hdrs, domain_uuid = fmc_session()
+    hosts = fmc_hosts(hdrs, domain_uuid)
     print(f'{len(sites)} sites, {len(hosts["items"])} host objects')
 ```
 
@@ -519,35 +578,35 @@ if __name__ == '__main__':
 
 **D3-Q1.** *(Topic 3.1 · single-choice)* Which library wraps the Catalyst Center REST APIs and handles rate-limit/token refresh automatically?
 
-- A. Cobra SDK
+- A. splunk-sdk
 - B. catalystcentersdk
-- C. splunk-sdk
+- C. Cobra SDK
 - D. pyaci
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. catalystcentersdk wraps all Catalyst Center REST APIs, reads credentials from env vars, handles rate-limit responses automatically, and refreshes tokens when invalid. Cobra/pyaci are ACI; splunk-sdk is Splunk.
+**B.** catalystcentersdk wraps all Catalyst Center REST APIs, reads credentials from env vars, handles rate-limit responses automatically, and refreshes tokens when invalid. Cobra/pyaci are ACI; splunk-sdk is Splunk.
 </details>
 
 **D3-Q2.** *(Topic 3.1 · multiple-answer)* Which are valid troubleshooting steps for a failing Cisco API script? (Select all that apply)
 
-- A. Verify credentials are read from env vars (not hardcoded)
+- A. Hand-edit the device config to bypass the API
 - B. Check whether the failure is auth vs rate-limit vs token expiry
-- C. Rely on the SDK's automatic rate-limit/token handling where available
-- D. Hand-edit the device config to bypass the API
+- C. Verify credentials are read from env vars (not hardcoded)
+- D. Rely on the SDK's automatic rate-limit/token handling where available
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Troubleshoot by isolating the layer (auth/rate-limit/token), using env-var credentials, and leveraging SDK auto-handling. D is wrong — hand-editing bypasses the API and increases drift.
+**B, C, D.** Troubleshoot by isolating the layer (auth/rate-limit/token), using env-var credentials, and leveraging SDK auto-handling. A is wrong — hand-editing bypasses the API and increases drift.
 </details>
 
 **D3-Q3.** *(Topic 3.1 · matrix)* Tick the correct SDK/library for each Cisco platform:
 
-| Requirement | Cobra/pyaci | catalystcentersdk | splunk-sdk | FMC REST API |
+| Requirement | FMC REST API | splunk-sdk | Cobra/pyaci | catalystcentersdk |
 |---|---|---|---|---|
+| Splunk Enterprise |  |  |  |  |
 | Cisco ACI (APIC) |  |  |  |  |
 | Cisco Catalyst Center |  |  |  |  |
-| Splunk Enterprise |  |  |  |  |
 | Cisco Secure Firewall Management Center |  |  |  |  |
 
 <details>
@@ -559,12 +618,12 @@ if __name__ == '__main__':
 
 - A. catalystcentersdk
 - B. Cobra SDK / pyaci
-- C. splunk-sdk
-- D. NAPALM
+- C. NAPALM
+- D. splunk-sdk
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Cobra SDK / pyaci are the Python tools for Cisco ACI (APIC) automation. catalystcentersdk is Catalyst Center; splunk-sdk is Splunk; NAPALM is an abstraction library.
+**B.** Cobra SDK / pyaci are the Python tools for Cisco ACI (APIC) automation. catalystcentersdk is Catalyst Center; splunk-sdk is Splunk; NAPALM is an abstraction library.
 </details>
 
 > **Summary:** Map each platform to its SDK — Cobra/pyaci (ACI), catalystcentersdk (Catalyst Center), splunk-sdk (Splunk), requests (Secure FMC, Catalyst SD-WAN Manager) — and troubleshoot by status-code layer: 401 credentials, 403 RBAC, 429 rate limits, certificate trust, timeouts. Env-var credentials, SDK auto-handling, and CA-bundle trust are always correct; hand-editing and verify=False are trap answers.
@@ -572,6 +631,8 @@ if __name__ == '__main__':
 ---
 
 ## Topic 3.2 — Automate Cisco IOS XE configuration
+
+Mental model: render the whole desired IOS XE configuration from the source of truth, create named foundations (VLANs, ACL entries) before referencing them, push through a connection layer, and verify every component with show commands. Netmiko/Scrapli only push; NAPALM adds diff, commit, and rollback.
 
 This topic tests automating the configuration of a Cisco IOS XE device based on a provided architecture and configuration, driven by a source of truth rather than hand edits. The v1.2 syllabus enumerates seven components: 3.2.a interfaces, 3.2.b static routes, 3.2.c VLANs, 3.2.d access control lists, 3.2.e BGP peering, 3.2.f BGP and OSPF routing tables, and 3.2.g BGP and OSPF neighbors. You must be able to generate the right IOS XE CLI for each component, push it with a connection library (Netmiko/Scrapli) or commit it with diff/rollback semantics (NAPALM/Ansible), and verify the result with show commands.
 
@@ -581,11 +642,11 @@ This topic tests automating the configuration of a Cisco IOS XE device based on 
 
 - **3.2.a Interfaces** — Interface automation sets L2/L3 parameters per port: switchport mode trunk or access with allowed VLANs, ip address for routed ports, and no shutdown. Configured under 'interface GigabitEthernet0/N'; verified with 'show interfaces' and 'show running-config interface'. *(tool: IOS XE CLI)*
 - **3.2.b Static routes** — 'ip route <prefix> <mask> <next-hop>' installs a manually administered route; automation renders these lines from the source of truth's topology data. Verified with 'show ip route static' and by confirming the prefix appears in the routing table. *(tool: IOS XE CLI)*
-- **3.2.c VLANs** — 'vlan <id>' plus 'name <label>' creates the VLAN database entry. Ordering matters: the VLAN must exist before 'switchport access vlan <id>' or 'switchport trunk allowed vlan' can reference it — a classic automation failure and exam detail. *(tool: IOS XE CLI)*
+- **3.2.c VLANs** — 'vlan <id>' plus 'name <label>' creates the VLAN database entry. Ordering matters: the VLAN should be created and named before 'switchport access vlan <id>' or 'switchport trunk allowed vlan' can reference it — a classic automation failure and exam detail. *(tool: IOS XE CLI)*
 - **3.2.d Access control lists** — 'ip access-list extended <name>' defines permit/deny entries; applying it requires 'ip access-group <name> {in|out}' under the interface. Automation generates the ACL body from a block-list requirement (e.g. deny ip 10.1.1.0/24 any) and binds it to the port. *(tool: IOS XE CLI)*
 - **3.2.e BGP peering** — 'router bgp <local-ASN>' with 'neighbor <peer> remote-as <peer-ASN>' establishes the peering; optional update-source/ebgp-multihop tune it. The session reaches 'Established' state only when IP reachability, AS numbers, and authentication all match. *(tool: IOS XE CLI)*
 - **3.2.f BGP and OSPF routing tables** — 'show ip bgp' prints the BGP table (prefixes, next hop, paths); 'show ip route' prints the actual forwarding table including static routes; 'show ip ospf database' prints the OSPF link-state database. Automation reads these to assert routes were installed and reachable.
-- **3.2.g BGP and OSPF neighbors** — 'show ip bgp summary' shows each BGP peer with its ASN, state, and counted prefixes — 'Established' is the healthy state; 'show ip ospf neighbor' shows OSPF adjacencies with state 'Full'. These commands are the standard verification targets after pushing peering config.
+- **3.2.g BGP and OSPF neighbors** — 'show ip bgp summary' shows each BGP peer with its ASN, state, and counted prefixes — a numeric State/PfxRcd value is the healthy (Established) state on IOS XE 17.x — the word 'Established' is legacy IOS output; 'show ip ospf neighbor' shows OSPF adjacencies with state 'Full'. These commands are the standard verification targets after pushing peering config.
 - **NAPALM (diff / commit / rollback)** — NAPALM gives IOS devices a consistent API: load_merge_candidate() stages changes, compare_config() prints the diff, commit_config() applies them, and rollback() reverts. It is the tool that provides diff/commit/rollback — Netmiko merely opens the SSH session and has no commit semantics. *(tool: napalm)*
 - **Netmiko / Scrapli connection libraries** — Netmiko and Scrapli are SSH connection libraries for network devices: they handle prompts, enable/config-terminal paging, and config push via send_config_set() or config_list(). They transport CLI commands but do not model desired-state or diffs themselves. *(tool: netmiko / scrapli)*
 
@@ -651,15 +712,15 @@ python3 -c "from scrapli.driver.core import IOSXEDriver; print('scrapli OK')"
 The exam gives you an architecture (topology, addressing, VLAN plan, policy intent) and asks you to automate device configuration from it. The automation pipeline is: read desired state from a source of truth (NetBox/YANG model), render candidate config, validate/diff it, push or commit it, then verify with show commands. The seven lettered subtopics are the components your rendered config must contain.
 **Lettering map — requirement → component → IOS XE CLI**
 
-| Subtopic | Requirement example | IOS XE configuration |
-|---|---|---|
-| 3.2.a Interfaces | Trunk a port to VLANs 10,20 | interface Gi0/2 → switchport trunk allowed vlan 10,20 / switchport mode trunk |
-| 3.2.b Static routes | Reach a remote prefix | ip route 10.99.0.0 255.255.0.0 10.1.1.2 |
-| 3.2.c VLANs | Create access VLAN for users | vlan 10 → name USERS |
-| 3.2.d ACLs | Block a specific subnet | ip access-list extended BLOCK_SUBNET → deny ip 10.1.1.0 0.0.0.255 any |
-| 3.2.e BGP peering | Peer with AS 65010 | router bgp 65000 → neighbor 10.1.1.2 remote-as 65010 |
-| 3.2.f Routing tables | Assert routes installed | show ip bgp / show ip route / show ip ospf database |
-| 3.2.g Neighbors | Assert adjacencies | show ip bgp summary (Established) / show ip ospf neighbor (Full) |
+| Subtopic | Requirement example | IOS XE configuration | Verification & healthy state |
+|---|---|---|---|
+| 3.2.a Interfaces | Trunk a port to VLANs 10,20 | interface Gi0/2 → switchport trunk allowed vlan 10,20 / switchport mode trunk | show interfaces; show running-config interface Gi0/1 |
+| 3.2.b Static routes | Reach a remote prefix | ip route 10.99.0.0 255.255.0.0 10.1.1.2 | show ip route static (prefix installed via the next-hop); show ip route <prefix> |
+| 3.2.c VLANs | Create access VLAN for users | vlan 10 → name USERS | show vlan brief — expected name/status (VLAN must exist before port assignment) |
+| 3.2.d ACLs | Block a specific subnet | ip access-list extended BLOCK_SUBNET → deny ip 10.1.1.0 0.0.0.255 any | show ip access-lists BLOCK_SUBNET (define before binding) + ACL bound on the interface |
+| 3.2.e BGP peering | Peer with AS 65010 | router bgp 65000 → neighbor 10.1.1.2 remote-as 65010 | show ip bgp summary (neighbor present) |
+| 3.2.f Routing tables | Assert routes installed | show ip bgp / show ip route / show ip ospf database | show ip bgp; show ip route; show ip ospf database (prefix/LSA installed in RIB/LSDB) |
+| 3.2.g Neighbors | Assert adjacencies | show ip bgp summary (numeric State/PfxRcd = Established) / show ip ospf neighbor (Full) | show ip bgp summary → Established; show ip ospf neighbor → FULL adjacency |
 - Netmiko/Scrapli: connection libraries — open SSH, enter config mode, push command lists.
 - NAPALM: candidate config + diff + commit + rollback across vendors (the diff/commit/rollback answer).
 - Ansible: network_cli/httpapi/netconf connections with modules that render and validate config.
@@ -680,42 +741,47 @@ Netmiko config push covering every 3.2 component, then the matching IOS XE confi
 *Netmiko — push the full desired config (interfaces, VLANs, ACL, static route, BGP peering)* (python)
 
 ```python
+import os
 from netmiko import ConnectHandler
 
 desired_config = [
-    'vlan 10', ' name USERS',                      # 3.2.c VLANs first — ports reference them
-    'ip access-list extended BLOCK_SUBNET',        # 3.2.d ACL definition
+    'vlan 10', ' name USERS',                      # 3.2.c VLANs first (named, active)
+    'ip access-list extended BLOCK_SUBNET',        # 3.2.d ACL defined...
     ' deny ip 10.1.1.0 0.0.0.255 any',
     'interface GigabitEthernet0/1',                # 3.2.a interfaces
     ' switchport mode access',
     ' switchport access vlan 10',
+    ' ip access-group BLOCK_SUBNET in',            # ...then bound (undefined ACL = permit-all)
     'interface GigabitEthernet0/2',
-    ' switchport trunk allowed vlan 10,20',
     ' switchport mode trunk',
+    ' switchport trunk allowed vlan 10,20',
     'ip route 10.99.0.0 255.255.0.0 10.1.1.2',     # 3.2.b static route
     'router bgp 65000',                            # 3.2.e BGP peering
     ' neighbor 10.1.1.2 remote-as 65010',
 ]
 device = {
     'device_type': 'cisco_ios', 'host': 'sw1.acme.example',
-    'username': 'admin', 'password': 'Secret123',
+    'username': os.environ['LAB_USER'], 'password': os.environ['LAB_PASS'],
 }
 with ConnectHandler(**device) as net_connect:
     net_connect.enable()
     out = net_connect.send_config_set(desired_config)
     print(out)
-    # 3.2.f / 3.2.g verification pulled back as raw CLI text
+    # 3.2.f / 3.2.g verification: IOS XE 17.x shows a prefix count (State/PfxRcd),
+    # not the word 'Established', once the peer is up.
     bgp_summary = net_connect.send_command('show ip bgp summary')
     routing = net_connect.send_command('show ip route 10.99.0.0')
-    print('Established' in bgp_summary, 'Gateway of last resort' not in routing)
+    print('10.1.1.2' in bgp_summary, '10.99.0.0/16' in routing)
 ```
 *NAPALM — diff/commit/rollback semantics for the same change* (python)
 
 ```python
+import os
 from napalm import get_network_driver
 
+# NOTE: for IOS XE the driver name is 'ios' (there is no 'iosxe' NAPALM driver).
 drv = get_network_driver('ios')
-dev = drv('sw1.acme.example', 'admin', 'Secret123')
+dev = drv('sw1.acme.example', os.environ['LAB_USER'], os.environ['LAB_PASS'])
 dev.open()
 dev.load_merge_candidate(config=(
     'vlan 10\n name USERS\n'
@@ -723,7 +789,9 @@ dev.load_merge_candidate(config=(
 ))
 print(dev.compare_config())   # diff — inspect before committing
 dev.commit_config()
-dev.rollback()                # revert if verification fails
+# Verify AFTER committing, and only then decide on rollback (never roll back blind):
+facts = dev.get_facts()
+print(facts['hostname'], facts['os_version'])
 dev.close()
 ```
 *IOS XE verification commands for 3.2.f (routing tables) and 3.2.g (neighbors)* (text)
@@ -738,8 +806,9 @@ Status codes: s suppressed, d damped, h history, * valid, > best
 
 SW1#show ip bgp summary
 BGP router identifier 10.1.1.1, local AS number 65000
-Neighbor  AS  MsgRcvd MsgSent State/EscCount  Prev State
-10.1.1.2  65010  14     15    Established    Idle
+Neighbor  V   AS  MsgRcvd  MsgSent    TblVer  InQ OutQ Up/Down State/PfxRcd
+10.1.1.2   4 65010     14       15         3    0    0 00:12:31            1
+# IOS XE 17.x: an Established peer shows a prefix count in State/PfxRcd, not a word.
 
 SW1#show ip ospf neighbor   # OSPF adjacency check (3.2.g)
 Neighbor ID   Pri State      Dead Time   Address       Interface
@@ -752,7 +821,7 @@ S   10.99.0.0/16 [0/0] via 10.1.1.2
 
 ### Common pitfalls & troubleshooting
 
-- Ordering: create the VLAN before assigning ports to it, and define the ACL before applying ip access-group — reversed order produces rejected commands the script silently ignores.
+- Ordering: create the VLAN (with its name) before assigning ports to it, and define the ACL before applying ip access-group — reversed order fails silently: the VLAN is auto-created unnamed/inactive, and an undefined ACL permits all traffic.
 - Config mode: send_config_set()/enable() must put the session into configuration mode; raw send_command() lines don't configure anything.
 - Peering stuck in Idle: check IP reachability to the peer, matching remote-as, and (if configured) password/update-source before blaming the script.
 - Missing routes: a static route absent from 'show ip route' usually means the next-hop isn't reachable or the prefix/mask was mis-rendered.
@@ -774,11 +843,18 @@ Answer: r1 → VLANs (3.2.c); r2 → ACLs (3.2.d); r3 → BGP peering (3.2.e); r
 
 </details>
 
+### Key takeaways
+
+- All seven components render from the source of truth in dependency order: VLANs and ACL entries exist (named) before ports reference or bind them.
+- Ordering failures are silent, not rejections: access ports auto-create unnamed VLANs, trunk allowed-lists accept inactive ids, and an undefined ACL permits ALL traffic until defined.
+- Netmiko/Scrapli push CLI in order with no rollback; NAPALM (driver name 'ios' for IOS XE) provides load/compare/commit — verify after committing before any rollback.
+- On IOS XE 17.x an Established BGP peer shows a numeric State/PfxRcd (not the word Established); healthy means numeric BGP state plus OSPF FULL, and the RIB holds only the best route.
+
 ### Subtopic breakdown
 
 #### 3.2.a — Interfaces
 
-Interface automation sets the L2/L3 parameters of each port from the source of truth: switchport mode access with a single access VLAN for user ports, switchport mode trunk with allowed VLAN lists for uplinks, ip address plus no shutdown for routed ports. Everything is configured under interface <name> (for example GigabitEthernet0/N) and verified with show interfaces and show running-config interface. Ordering matters: switchport access vlan and trunk allowed vlan reference the VLAN database, so the VLAN entries (3.2.c) must exist first — a reversed order produces rejected commands that the script silently ignores.
+Interface automation sets the L2/L3 parameters of each port from the source of truth: switchport mode access with a single access VLAN for user ports, switchport mode trunk with allowed VLAN lists for uplinks, ip address plus no shutdown for routed ports. Everything is configured under interface <name> (for example GigabitEthernet0/N) and verified with show interfaces and show running-config interface. Ordering matters: switchport access vlan and trunk allowed vlan reference the VLAN database, so the VLAN entries (3.2.c) must exist first — a reversed order fails silently: access ports auto-create the VLAN unnamed and trunk allowed-lists accept inactive ids, so ports end up in the wrong VLAN state unless you verify with show vlan brief.
 *IOS XE interface configuration + verification (3.2.a)* (text)
 
 ```text
@@ -796,7 +872,7 @@ SW1(config-if)#no shutdown
 SW1#show interfaces GigabitEthernet0/2
 SW1#show running-config interface GigabitEthernet0/2
 ```
-> **Warning:** If the trunk references a VLAN that was never created, the allowed-VLAN command is rejected and the port silently stays in the wrong mode — always create VLANs (3.2.c) before assigning ports, and verify with show vlan brief plus show interfaces.
+> **Warning:** If the trunk references a VLAN that was never created, the trunk allowed-list accepts the id (it is only a filter) and access ports auto-create the VLAN unnamed — the port silently ends up with the wrong VLAN name/status, so always create VLANs (3.2.c) first and verify with show vlan brief — always create VLANs (3.2.c) before assigning ports, and verify with show vlan brief plus show interfaces.
 
 #### 3.2.b — Static routes
 
@@ -819,7 +895,7 @@ Routing entry for 10.99.0.0/16
 
 #### 3.2.c — VLANs
 
-'vlan <id>' plus 'name <label>' creates the VLAN database entry that ports later reference. The ordering dependency is the exam detail: the VLAN must exist before 'switchport access vlan <id>' or 'switchport trunk allowed vlan' can reference it, so automation renders VLAN database lines ahead of interface lines. Verification is show vlan brief — the entry must show the expected name and status before port assignment runs; a script that assigns ports first produces rejected commands that silently leave ports unassigned.
+'vlan <id>' plus 'name <label>' creates the VLAN database entry that ports later reference. The ordering dependency is the exam detail: the VLAN should be created and named before 'switchport access vlan <id>' or 'switchport trunk allowed vlan' can reference it, so automation renders VLAN database lines ahead of interface lines. Verification is show vlan brief — the entry must show the expected name and status before port assignment runs; a script that assigns ports first auto-creates the VLAN unnamed (access) or references an inactive VLAN (trunk), silently leaving ports wrongly assigned.
 *IOS XE VLAN database entries — created BEFORE ports reference them (3.2.c)* (text)
 
 ```text
@@ -836,11 +912,11 @@ VLAN Name                             Status    Ports
 10  USERS                             active    Gi0/1
 20  VOICE                             active
 ```
-> **Warning:** Assigning a port to a nonexistent VLAN is the classic ordering failure: the command is rejected and the script continues. Verify with 'show vlan brief' first, then assign ports — and remember this ordering appears in the exam's drag-and-drop workflow items.
+> **Warning:** Assigning a port to a nonexistent VLAN is the classic ordering failure: switchport access vlan auto-creates the VLAN (unnamed) instead of rejecting it, and the script continues — name/status are wrong until you create and verify the VLAN first. Verify with 'show vlan brief' first, then assign ports — and remember this ordering appears in the exam's drag-and-drop workflow items.
 
 #### 3.2.d — Access control lists
 
-'ip access-list extended <name>' defines the permit/deny entries of an extended ACL; applying it requires 'ip access-group <name> {in|out}' under the interface. Automation generates the ACL body from the policy requirement (for example deny ip 10.1.1.0/24 any for a block-list requirement) and binds it to the port. As with VLANs, definition precedes binding — a reversed order is rejected. Verification is show ip access-lists (which shows the sequence-numbered entries) and show running-config. Remember the implicit deny at the end of every ACL: without an explicit permit entry, everything else is dropped.
+'ip access-list extended <name>' defines the permit/deny entries of an extended ACL; applying it requires 'ip access-group <name> {in|out}' under the interface. Automation generates the ACL body from the policy requirement (for example deny ip 10.1.1.0/24 any for a block-list requirement) and binds it to the port. As with VLANs, definition precedes binding — binding an undefined ACL permits ALL traffic until the entries exist. Verification is show ip access-lists (which shows the sequence-numbered entries) and show running-config. Remember the implicit deny at the end of every ACL: without an explicit permit entry, everything else is dropped.
 *IOS XE extended ACL definition, then binding to the interface (3.2.d)* (text)
 
 ```text
@@ -860,7 +936,7 @@ Extended IP access list BLOCK_SUBNET
 
 #### 3.2.e — BGP peering
 
-'router bgp <local-ASN>' with 'neighbor <peer> remote-as <peer-ASN>' establishes the peering; optional lines tune it — bgp router-id pins the identifier, update-source Loopback0 peers over a stable source, and ebgp-multihop allows sessions across intermediate hops. The session reaches Established state only when IP reachability to the peer, the AS numbers on both sides, and (if configured) authentication all match. Automation renders these lines from the peering list in the source of truth; verification is show ip bgp summary, where the neighbor's state column must read Established.
+'router bgp <local-ASN>' with 'neighbor <peer> remote-as <peer-ASN>' establishes the peering; optional lines tune it — bgp router-id pins the identifier, update-source Loopback0 peers over a stable source, and ebgp-multihop allows sessions across intermediate hops. The session reaches Established state only when IP reachability to the peer, the AS numbers on both sides, and (if configured) authentication all match. Automation renders these lines from the peering list in the source of truth; verification is show ip bgp summary, where the neighbor's State/PfxRcd column must show a numeric prefix count.
 *IOS XE BGP peering configuration + state verification (3.2.e)* (text)
 
 ```text
@@ -873,8 +949,8 @@ R1(config-router)#neighbor 10.1.1.2 ebgp-multihop 2
 R1(config-router)#exit
 R1#show ip bgp summary
 BGP router identifier 10.1.1.1, local AS number 65000
-Neighbor  AS  MsgRcvd MsgSent State/EscCount  Prev State
-10.1.1.2  65010  14     15    Established    Idle
+Neighbor  V   AS  MsgRcvd  MsgSent    TblVer  InQ OutQ Up/Down State/PfxRcd
+10.1.1.2   4 65010     14       15         3    0    0 00:12:31            1
 ```
 
 #### 3.2.f — BGP and OSPF routing tables
@@ -893,8 +969,7 @@ Status codes: s suppressed, d damped, h history, * valid, > best
 
 R1#show ip route
 Gateway of last resort is not set
-S    10.99.0.0/16 [0/0] via 10.1.1.2
-B    10.99.0.0/16 [20/0] via 10.1.1.2 65010   # BGP path present too
+S    10.99.0.0/16 [0/0] via 10.1.1.2   # static (AD 0) wins the RIB; the BGP path is in the BGP table, not a second forwarding entry
 
 R1#show ip ospf database
  OSPF Router with ID (10.1.1.1)
@@ -905,15 +980,15 @@ Link ID         ADV Router      Age  Seq#       Checksum Link count
 
 #### 3.2.g — BGP and OSPF neighbors
 
-'show ip bgp summary' shows each BGP peer with its ASN, message counts, and state — 'Established' is the healthy state and the standard assertion target after pushing peering config. 'show ip ospf neighbor' shows OSPF adjacencies with their state — 'FULL' on a point-to-point link means the adjacency completed (on broadcast media a neighbor can sit at 2-WAY until the DR/BDR election finishes). These two commands are the neighbor-verification half of the automation workflow: push peering config, then assert Established/Full rather than trusting that the commands were accepted.
+'show ip bgp summary' shows each BGP peer with its ASN, message counts, and state — a numeric State/PfxRcd value is the healthy (Established) state on IOS XE 17.x — the word 'Established' is legacy IOS output and the standard assertion target after pushing peering config. 'show ip ospf neighbor' shows OSPF adjacencies with their state — 'FULL' on a point-to-point link means the adjacency completed (on broadcast media a neighbor DROTHER-to-DROTHER pairs stay 2-WAY permanently on broadcast media (healthy — only DR/BDR adjacencies go FULL)). These two commands are the neighbor-verification half of the automation workflow: push peering config, then assert Established/Full rather than trusting that the commands were accepted.
 *IOS XE neighbor/adjacency verification (3.2.g)* (text)
 
 ```text
 # 3.2.g -- neighbor/adjacency verification
 R1#show ip bgp summary
 BGP router identifier 10.1.1.1, local AS number 65000
-Neighbor  AS  MsgRcvd MsgSent State/EscCount  Prev State
-10.1.1.2  65010  14     15    Established    Idle
+Neighbor  V   AS  MsgRcvd  MsgSent    TblVer  InQ OutQ Up/Down State/PfxRcd
+10.1.1.2   4 65010     14       15         3    0    0 00:12:31            1
 
 R1#show ip ospf neighbor
 Neighbor ID   Pri State      Dead Time   Address       Interface
@@ -927,7 +1002,7 @@ Neighbor ID   Pri State      Dead Time   Address       Interface
 
 Scenario → Reasoning → Answer. A Module 2 task asks which verification confirms the peering config worked. Reasoning: the state column of show ip bgp summary must read Established (not Idle/Active) and show ip ospf neighbor must read FULL — those are the documented healthy states the syllabus names in 3.2.g.
 
-Answer: assert 'Established' in show ip bgp summary and 'FULL' in show ip ospf neighbor; table output (show ip bgp / show ip route) is 3.2.f, not neighbor health.
+Answer: assert a numeric State/PfxRcd in show ip bgp summary and 'FULL' in show ip ospf neighbor; table output (show ip bgp / show ip route) is 3.2.f, not neighbor health.
 
 </details>
 
@@ -937,6 +1012,7 @@ Answer: assert 'Established' in show ip bgp summary and 'FULL' in show ip ospf n
 > **Task — Push VLAN + ACL + static route + BGP peering to an IOS XE switch and verify:** Acme's NetBox-driven script failed because it assigned ports to VLAN 10 before creating the VLAN and never defined the ACL it referenced. Modify the script so the candidate config creates VLAN 10 (name USERS), defines extended ACL BLOCK_SUBNET denying 10.1.1.0/24, configures Gi0/1 as an access port in VLAN 10 and Gi0/2 as a trunk allowed for VLANs 10,20, installs static route 10.99.0.0/16 via 10.1.1.2, and peers with AS 65010 at 10.1.1.2 — then verify each component.
 
 ```python
+import os
 from netmiko import ConnectHandler
 
 config = [
@@ -946,13 +1022,14 @@ config = [
     'interface GigabitEthernet0/1',                 # 3.2.a interfaces
     ' switchport mode access', ' switchport access vlan 10',
     'interface GigabitEthernet0/2',
-    ' switchport trunk allowed vlan 10,20', ' switchport mode trunk',
+    ' switchport mode trunk',
+    ' switchport trunk allowed vlan 10,20',
     'ip route 10.99.0.0 255.255.0.0 10.1.1.2',      # 3.2.b static route
     'router bgp 65000',                             # 3.2.e peering
     ' neighbor 10.1.1.2 remote-as 65010',
 ]
 with ConnectHandler(device_type='cisco_ios', host='sw1.acme.example',
-                    username='admin', password='Secret123') as nc:
+                    username=os.environ['LAB_USER'], password=os.environ['LAB_PASS']) as nc:
     nc.enable()
     nc.send_config_set(config)
     run = nc.send_command('show running-config')
@@ -962,33 +1039,33 @@ assert 'vlan 10' in run and 'name USERS' in run
 assert 'BLOCK_SUBNET' in run and 'deny ip 10.1.1.0' in run
 assert 'switchport access vlan 10' in run and 'switchport mode trunk' in run
 assert 'S   10.99.0.0/16' in route
-assert 'Established' in bgp
+assert '10.1.1.2' in bgp
 ```
 
-*Verification:* Run the script, then on the device confirm: 'show running-config | section vlan' shows VLAN 10 named USERS; 'show ip access-lists BLOCK_SUBNET' shows the deny entry; 'show ip route static' lists 10.99.0.0/16 via 10.1.1.2; 'show ip bgp summary' shows neighbor 10.1.1.2 (AS 65010) in Established state; 'show interfaces Gi0/2' reports trunk/allowed VLANs 10,20.
+*Verification:* Run the script, then on the device confirm: 'show running-config | section vlan' shows VLAN 10 named USERS; 'show ip access-lists BLOCK_SUBNET' shows the deny entry; 'show ip route static' lists 10.99.0.0/16 via 10.1.1.2; 'show ip bgp summary' shows neighbor 10.1.1.2 (AS 65010) with a numeric State/PfxRcd (Established); 'show interfaces Gi0/2' reports trunk/allowed VLANs 10,20.
 
 ### Practice questions (scenario-driven)
 
 **D3-Q4.** *(Topic 3.2 · single-choice)* Which tool provides diff/commit/rollback for IOS XE config changes?
 
-- A. Netmiko
+- A. splunk-sdk
 - B. NAPALM
-- C. argparse
-- D. splunk-sdk
+- C. Netmiko
+- D. argparse
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. NAPALM provides a common API with diff/commit/rollback across vendors (including IOS). Netmiko is a connection library (no commit semantics); argparse is CLI parsing; splunk-sdk is Splunk.
+**B.** NAPALM provides a common API with diff/commit/rollback across vendors (including IOS). Netmiko is a connection library (no commit semantics); argparse is CLI parsing; splunk-sdk is Splunk.
 </details>
 
 **D3-Q5.** *(Topic 3.2 · matrix)* Tick the correct IOS XE component for each requirement:
 
-| Requirement | Interfaces | Static routes | VLANs | ACLs | BGP peering |
+| Requirement | Interfaces | ACLs | VLANs | Static routes | BGP peering |
 |---|---|---|---|---|---|
-| Create a new access VLAN |  |  |  |  |  |
-| Block a specific subnet |  |  |  |  |  |
 | Establish a BGP session with a peer |  |  |  |  |  |
+| Block a specific subnet |  |  |  |  |  |
 | Add a route to a remote prefix |  |  |  |  |  |
+| Create a new access VLAN |  |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
@@ -998,10 +1075,10 @@ assert 'Established' in bgp
 **D3-Q6.** *(Topic 3.2 · drag-and-drop)* Arrange the IOS XE automation workflow in correct order:
 
 ```
-[ ] Commit with rollback available
 [ ] Read desired config from source of truth (NetBox/YANG)
 [ ] Generate candidate config (diff)
 [ ] Validate (lint/dry-run)
+[ ] Commit with rollback available
 ```
 
 <details>
@@ -1011,21 +1088,35 @@ assert 'Established' in bgp
 
 **D3-Q18.** *(Topic 3.2 · multiple-answer)* Which are valid IOS XE automation components (3.2.a–g)? (Select all that apply)
 
-- A. Interfaces and static routes
-- B. VLANs and access control lists
-- C. BGP peering and routing tables
-- D. Kubernetes deployment tasks
+- A. BGP peering and routing tables
+- B. Kubernetes deployment tasks
+- C. VLANs and access control lists
+- D. Interfaces and static routes
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. IOS XE components (3.2.a–g): interfaces/static routes, VLANs/ACLs, BGP peering/routing tables. D is wrong — Kubernetes deployment tasks were removed in v1.2.
+**A, C, D.** IOS XE components (3.2.a–g): interfaces/static routes, VLANs/ACLs, BGP peering/routing tables. B is wrong — Kubernetes deployment tasks were removed in v1.2.
 </details>
 
-> **Summary:** Automate IOS XE from a source of truth across all seven components — interfaces, static routes, VLANs, ACLs, BGP peering, routing tables, neighbors — respecting ordering dependencies (VLAN/ACL before references). Netmiko/Scrapli push CLI; NAPALM adds diff/commit/rollback; verify with show ip bgp summary (Established), show ip ospf neighbor (Full), show ip route, and show ip bgp.
+**D3-Q23.** *(Topic 3.2 · single-choice)* On IOS XE 17.x, show ip bgp summary shows peer 10.1.1.2 with State/PfxRcd = 3, and show ip ospf neighbor shows FULL. What is true?
+
+- A. BGP is up but OSPF cannot be Full without a DR election first
+- B. Both protocols are down; the numeric column is an error counter
+- C. BGP is Established (a prefix count is shown instead of the legacy word) and the OSPF adjacency is Full
+- D. BGP is still Idle because the word "Established" does not appear
+
+<details>
+<summary>Answer & explanation</summary>
+**C.** IOS XE 17.x prints no "Established" word in show ip bgp summary — an Established peer shows a numeric State/PfxRcd (prefixes received, here 3). FULL is the healthy OSPF adjacency state. Assertions must check the numeric field, not the legacy word.
+</details>
+
+> **Summary:** Automate IOS XE from a source of truth across all seven components — interfaces, static routes, VLANs, ACLs, BGP peering, routing tables, neighbors — respecting ordering dependencies (VLAN/ACL before references). Netmiko/Scrapli push CLI; NAPALM adds diff/commit/rollback; verify with show ip bgp summary (numeric State/PfxRcd = Established), show ip ospf neighbor (Full), show ip route, and show ip bgp.
 
 ---
 
 ## Topic 3.3 — Modify & troubleshoot an automated test using pyATS
+
+Mental model: pyATS verifies a network in three stages — the testbed file describes devices and credentials, Genie turns CLI output into structured dictionaries and models, and AEtest asserts health from that structured state. When a job fails, isolate which stage broke before changing code.
 
 pyATS is Cisco's test-automation framework and this topic tests modifying and troubleshooting an automated test built with it. Three lettered subtopics: 3.3.a create a testbed file for connecting to Cisco IOS, IOS XE, or NX-OS devices; 3.3.b gather current configuration and operational state using the Genie parser and models included with pyATS; 3.3.c develop and execute test jobs and scripts using AEtest to verify network health. The workflow is testbed file → connect → parse/learn → AEtest job → execute.
 
@@ -1033,13 +1124,14 @@ pyATS is Cisco's test-automation framework and this topic tests modifying and tr
 
 ### Key concepts
 
-- **Testbed file (3.3.a)** — A YAML file describing devices, credentials, OS, and connections: a top-level testbed name, a credentials block (defaults with class: auto reads credentials from environment variables), and a devices block where each device declares its os (ios, iosxe, or nxos) plus connection details. It is the single description pyATS needs to connect to the topology. *(tool: YAML)*
+- **Testbed file (3.3.a)** — A YAML file describing devices, credentials, OS, and connections: a top-level testbed name, a credentials block (defaults with %ENV{...} credential markup reads credentials from environment variables), and a devices block where each device declares its os (ios, iosxe, or nxos) plus connection details. It is the single description pyATS needs to connect to the topology. *(tool: YAML)*
 - **Genie parsers (3.3.b)** — Genie is the library that converts unstructured CLI output into structured data. device.parse('show version') runs the command and returns a dictionary keyed by the parsed fields — this is the component that answers 'which pyATS piece converts CLI output into structured data'. *(tool: genie)*
 - **Genie models & learn** — Beyond single-command parsing, Genie models (ops libraries) learn operational state — ARP, interfaces, BGP — by issuing the underlying show commands and assembling structured objects. Use them to gather current configuration and operational state rather than hand-parsing raw text. *(tool: genie)*
 - **AEtest (3.3.c)** — AEtest is pyATS's test framework: you define a Testcase with setup/test methods, register steps, and run jobs. It is the component used to develop and execute test jobs and scripts that verify network health. *(tool: pyats.aetest)*
 - **pyats.topology loader & Device API** — loader.load('testbed.yml') builds the topology object; testbed.devices['sw1'] yields a Device whose connect(), execute(), parse(), configure(), and learn() methods wrap CLI access. Job scripts reference devices by the same names used in the testbed. *(tool: pyats)*
 - **Supported OS types** — The testbed os field accepts Cisco IOS (ios), IOS XE (iosxe), and NX-OS (nxos) among others; Genie then selects the right parser set for that platform. A wrong os value breaks parsing before any command even runs.
 - **Testbed → job → execution workflow** — Development runs in three stages: describe the topology in the testbed file (3.3.a), gather state with Genie parse/learn (3.3.b), then package assertions into AEtest jobs and execute them with the pyats run command (3.3.c). Troubleshooting means finding which stage broke.
+- **Parser schema (how to discover Genie keys)** — Genie parsers return nested dicts whose keys are the parser schema. Before writing assertions, print one parsed dict (print(device.parse(...))) and read the actual keys - e.g. show version nests as version['version']['version'], and show ip bgp summary nests under vrf.default.neighbor.<ip>.address_family. Never guess a key path.
 
 ### Installation & setup — pyATS + Genie
 
@@ -1059,14 +1151,14 @@ python3 -m pip install pyats[library]
 
 *Official install options: 'pip install pyats' is the core framework only; 'pyats[library]' adds the Genie parsers/models this topic needs (recommended); pyats[robot] adds Robot Framework support; pyats[full] installs everything.*
 
-3. **Export credentials for class: auto**
+3. **Export credentials for %ENV{...} credential markup**
 
 ```bash
 export PYATS_USERNAME=admin
 export PYATS_PASSWORD=Secret123
 ```
 
-*Testbed credentials blocks with class: auto read these environment variables at connect().*
+*Testbed credentials blocks with %ENV{...} credential markup read these environment variables at connect().*
 
 4. **Verify**
 
@@ -1096,7 +1188,7 @@ Three components compose into one pipeline: the testbed file describes devices i
 
 ### Step-by-step workflow: testbed → job → execution
 
-1. Create the testbed file (3.3.a): name the testbed, set credentials (class: auto for env vars), declare each device's os and connection.
+1. Create the testbed file (3.3.a): name the testbed, set credentials (%ENV{...} markup pulls env vars), declare each device's os and connection.
 2. Load and connect: loader.load() the YAML, grab devices by name, connect each over SSH.
 3. Gather state (3.3.b): parse show commands (show version, show ip bgp summary, show interfaces) into dictionaries with Genie.
 4. Develop the job (3.3.c): define an AEtest Testcase with setup/test methods asserting health criteria.
@@ -1108,30 +1200,32 @@ Acme Corp uses pyATS as the pre-deploy gate: every config change must pass a hea
 *3.3.a — testbed.yml anatomy for IOS / IOS XE / NX-OS devices* (yaml)
 
 ```yaml
+# testbed.yml -- 3.3.a: describe the topology pyATS connects to
 testbed:
   name: acme-campus
-
-credentials:
-  defaults:
-    class: auto   # pull credentials from environment variables
+  credentials:               # %ENV{...} markup substitutes env vars at load time
+    default:
+      username: "%ENV{PYATS_USERNAME}"
+      password: "%ENV{PYATS_PASSWORD}"
+    enable:
+      password: "%ENV{PYATS_ENABLE_PASSWORD}"
 
 devices:
   sw1:
-    os: iosxe            # ios | iosxe | nxos
-    aliases:
-      exec: sw1-exec     # alias used by jobs/scripts
+    os: iosxe          # ios | iosxe | nxos -- selects the Genie parser set
+    type: switch
     connections:
       cli:
         protocol: ssh
+        ip: 10.0.1.1   # REQUIRED: UniCon has nowhere to connect without it
         port: 22
-    custom:
-      interface_map:
-        default: loopback
   rtr1:
     os: nxos
+    type: router
     connections:
       cli:
         protocol: ssh
+        ip: 10.0.2.1
         port: 22
 ```
 *3.3.b — connect, parse show commands with Genie into structured data* (python)
@@ -1143,12 +1237,17 @@ testbed = loader.load('testbed.yml')
 device = testbed.devices['sw1']
 device.connect(via='cli')
 
-version = device.parse('show version')       # CLI -> structured dict
-print(version['version'])                    # e.g. '17.12.03'
+version = device.parse('show version')       # Genie: CLI -> structured dict
+print(version['version']['version'])          # nested: {'version': {'version': '17.12.3', ...}}
 
 bgp = device.parse('show ip bgp summary')
-print(bgp['peers'])                          # parsed peer state
+# Genie schema: vrf -> default -> neighbor -> address_family -> ipv4 unicast ->
+# state_pfxrcd (a NUMBER once Established; there is no 'peers'/'state' key)
+for ip, info in bgp['vrf']['default']['neighbor'].items():
+    state_pfxrcd = info['address_family']['ipv4 unicast']['state_pfxrcd']
+    assert state_pfxrcd.isdigit(), f'{ip} not Established (state_pfxrcd={state_pfxrcd})'
 
+model = device.learn('bgp')  # 3.3.b: vendor-normalized model built from parsers
 raw = device.execute('show running-config')  # raw text when no parser fits
 device.disconnect()
 ```
@@ -1168,13 +1267,14 @@ class NetworkHealth(aetest.Testcase):
     @aetest.test
     def version_parsed(self):
         parsed = self.sw1.parse('show version')
-        assert parsed.get('version'), 'Genie could not parse show version'
+        assert parsed['version']['version'], 'Genie could not parse show version'
 
     @aetest.test
     def bgp_established(self):
-        peers = self.sw1.parse('show ip bgp summary')['peers']
-        states = [p['state'] for p in peers.values()]
-        assert 'Established' in states, f'no Established peers: {states}'
+        peers = self.sw1.parse('show ip bgp summary')['vrf']['default']['neighbor']
+        for ip, info in peers.items():
+            state = info['address_family']['ipv4 unicast']['state_pfxrcd']
+            assert state.isdigit(), f'{ip} not Established (state_pfxrcd={state})'
 
     @aetest.cleanup
     def cleanup(self):
@@ -1183,7 +1283,8 @@ class NetworkHealth(aetest.Testcase):
 *Execute the job against the testbed* (bash)
 
 ```bash
-export PYATS_USERNAME=admin PYATS_PASSWORD=Secret123  # class: auto reads these
+export PYATS_USERNAME=admin PYATS_PASSWORD='<from vault>' PYATS_ENABLE_PASSWORD='<from vault>'
+# the %ENV{...} markup in testbed.yml substitutes these at load time
 pyats run job health_job.py --testbed testbed.yml
 ```
 
@@ -1191,7 +1292,7 @@ pyats run job health_job.py --testbed testbed.yml
 
 - Wrong os value (e.g. 'cisco_ios_xe' instead of 'iosxe') breaks Genie parser selection before connection.
 - Device-name mismatch: jobs reference testbed.devices['sw1'] — a typo in either file raises a KeyError at load time.
-- Credentials not exported: with class: auto, missing environment variables cause auth failures at connect().
+- Credentials not exported: with %ENV{...} credential markup, missing environment variables cause auth failures at connect().
 - 'Command not supported' / parse failure: the show command has no Genie parser for that platform — fall back to device.execute() and assert on raw text.
 - Stale connections: re-connect after topology changes instead of reusing a dead session.
 > **Warning:** Do not hand-parse CLI output with regexes when Genie already has a parser — that is the wrong layer and brittle across releases. And never claim pyATS is SNMP-only: it connects via CLI/SSH (or APIs). The correct facts are: testbed = YAML device description, Genie = CLI→structured data, AEtest = test jobs/scripts (D3-Q8).
@@ -1211,45 +1312,58 @@ Answer: fix the Genie layer — confirm the device's os in the testbed matches t
 
 </details>
 
+### Key takeaways
+
+- Three stages, isolated in order: testbed file (devices with os + connections.cli.ip, %ENV{} credentials) → connect → Genie parse/learn → AEtest assertions.
+- Genie schemas are nested and must be read, not guessed: show version is version['version']['version']; BGP summary is vrf.default.neighbor.<ip>.address_family values (the AF key is '' for plain show ip bgp summary and 'ipv4 unicast' only when the output carries an AF header — iterate .values()); numeric state_pfxrcd = Established.
+- parse() runs one command's parser, learn() builds vendor-normalized models, execute() returns raw text when no parser fits; the device os value selects the parser set.
+- AEtest structure is @aetest.setup/test/cleanup on a Testcase with testbed injected, run as pyats run job <file> --testbed <yml>.
+
 ### Subtopic breakdown
 
 #### 3.3.a — Create a testbed file for connecting to Cisco IOS, IOS XE, or NX-OS devices
 
-The testbed file is the single YAML description pyATS needs to connect to the topology: a top-level testbed name, a credentials block whose defaults use class: auto to pull credentials from environment variables, and a devices block where each device declares its os — ios, iosxe, or nxos — plus connection details (cli protocol ssh and port). Jobs and scripts reference devices by the same names used in the testbed; a typo in either file raises a KeyError at load time. The os value matters beyond connection: Genie selects its parser set from it, so a wrong os (for example 'cisco_ios_xe' instead of 'iosxe') breaks parsing before any command even runs.
+The testbed file is the single YAML description pyATS needs to connect to the topology: a top-level testbed name, a credentials block whose defaults use %ENV{...} credential markup to pull credentials from environment variables, and a devices block where each device declares its os — ios, iosxe, or nxos — plus connection details (cli protocol ssh and port). Jobs and scripts reference devices by the same names used in the testbed; a typo in either file raises a KeyError at load time. The os value matters beyond connection: Genie selects its parser set from it, so a wrong os (for example 'cisco_ios_xe' instead of 'iosxe') breaks parsing before any command even runs.
 *testbed.yml — devices for all three supported Cisco OS types (3.3.a)* (yaml)
 
 ```yaml
 # testbed.yml -- 3.3.a: describe the topology pyATS connects to
 testbed:
   name: acme-campus
-
-credentials:
-  defaults:
-    class: auto        # pull credentials from environment variables
+  credentials:               # %ENV{...} markup substitutes env vars at load time
+    default:
+      username: "%ENV{PYATS_USERNAME}"
+      password: "%ENV{PYATS_PASSWORD}"
+    enable:
+      password: "%ENV{PYATS_ENABLE_PASSWORD}"
 
 devices:
   sw1:
-    os: iosxe          # Cisco IOS XE
-    aliases:
-      exec: sw1-exec   # alias jobs/scripts can use
+    os: iosxe          # ios | iosxe | nxos -- selects the Genie parser set
+    type: switch
     connections:
       cli:
         protocol: ssh
+        ip: 10.0.1.1   # REQUIRED: UniCon has nowhere to connect without it
         port: 22
   rtr1:
-    os: ios            # classic Cisco IOS
+    os: nxos
+    type: router
     connections:
       cli:
         protocol: ssh
+        ip: 10.0.2.1
         port: 22
   n9k1:
-    os: nxos           # Cisco NX-OS
+    os: nxos           # Cisco NX-OS (same shape as rtr1 above)
+    type: switch
     connections:
       cli:
         protocol: ssh
+        ip: 10.0.3.1
         port: 22
 ```
-> **Warning:** With class: auto, missing exported credentials (PYATS_USERNAME/PYATS_PASSWORD) cause auth failures at connect() — export them before running any job. And keep device names in testbed.yml and jobs identical: KeyError at load time is the symptom of a mismatch.
+> **Warning:** With %ENV{...} credential markup, missing exported credentials (PYATS_USERNAME/PYATS_PASSWORD) cause auth failures at connect() — export them before running any job. And keep device names in testbed.yml and jobs identical: KeyError at load time is the symptom of a mismatch.
 
 #### 3.3.b — Gather current configuration and operational state from devices using the Genie parser and models included with pyATS
 
@@ -1264,15 +1378,17 @@ sw1 = testbed.devices['sw1']           # name must match testbed.yml
 sw1.connect(via='cli')                 # os: iosxe selects the Genie parser set
 
 version = sw1.parse('show version')    # CLI text -> structured dictionary
-print(version['version'])               # e.g. '17.12.03'
+print(version['version']['version'])    # e.g. '17.12.03' (inner leaf, not the dict)
 
 interfaces = sw1.parse('show interfaces')
-assert interfaces['interfaces']['Gi0/1']['oper_status'] == 'up'
+assert interfaces['interfaces']['GigabitEthernet1']['oper_status'] == 'up'
 
 bgp = sw1.parse('show ip bgp summary')
-for peer, info in bgp['peers'].items():
-    print(peer, info['state'])          # 'Established' = healthy
+for ip, info in bgp['vrf']['default']['neighbor'].items():
+    state = info['address_family']['ipv4 unicast']['state_pfxrcd']
+    print(ip, state)  # numeric State/PfxRcd = Established on IOS XE
 
+model = sw1.learn('bgp')           # 3.3.b: normalized BGP model (learn == parse+model)
 raw = sw1.execute('show running-config')   # raw text when no parser fits
 sw1.disconnect()
 ```
@@ -1297,7 +1413,7 @@ class InterfaceHealth(aetest.Testcase):
     @aetest.test
     def version_parsed(self):
         parsed = self.sw1.parse('show version')     # Genie: CLI text -> dict
-        assert parsed.get('version'), 'Genie could not parse show version'
+        assert parsed['version']['version'], 'Genie could not parse show version'
 
     @aetest.test
     def interfaces_up(self):
@@ -1336,58 +1452,73 @@ class CampusHealth(aetest.Testcase):
     @aetest.test
     def version_parsed(self):
         parsed = self.sw1.parse('show version')     # Genie: CLI -> dict
-        assert parsed.get('version'), 'show version not parsed'
+        assert parsed['version']['version'], 'show version not parsed'
 
     @aetest.test
     def bgp_established(self):
-        peers = self.sw1.parse('show ip bgp summary')['peers']
-        states = [p['state'] for p in peers.values()]
-        assert 'Established' in states, f'peers: {states}'
+        peers = self.sw1.parse('show ip bgp summary')['vrf']['default']['neighbor']
+        for ip, info in peers.items():
+            state = info['address_family']['ipv4 unicast']['state_pfxrcd']
+            assert state.isdigit(), f'{ip} not Established (state_pfxrcd={state})'
 
     @aetest.cleanup
     def cleanup(self):
         self.sw1.disconnect()
 ```
 
-*Verification:* Export PYATS_USERNAME/PYATS_PASSWORD (credentials class: auto reads them), then run 'pyats run job health_job.py --testbed testbed.yml'. Expected: both test steps PASS and cleanup runs; 'show ip bgp summary' on sw1 confirms the Established peer the job asserted.
+*Verification:* Export PYATS_USERNAME/PYATS_PASSWORD/PYATS_ENABLE_PASSWORD (the %ENV{...} markup in testbed.yml substitutes them at load), then run 'pyats run job health_job.py --testbed testbed.yml'. Expected: both test steps PASS and cleanup runs; 'show ip bgp summary' on sw1 confirms the Established peer (numeric State/PfxRcd) the job asserted.
 
 ### Practice questions (scenario-driven)
 
 **D3-Q7.** *(Topic 3.3 · single-choice)* Which pyATS component converts unstructured CLI output into structured data?
 
 - A. AEtest
-- B. Genie
-- C. Testbed file
-- D. NAPALM
+- B. NAPALM
+- C. Genie
+- D. Testbed file
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Genie is the parser/models library that converts CLI output to structured data (parse(), learn(), api()). AEtest is the test structure; the testbed file describes devices; NAPALM is an abstraction library (not pyATS).
+**C.** Genie is the parser/models library that converts CLI output to structured data (parse(), learn(), api()). AEtest is the test structure; the testbed file describes devices; NAPALM is an abstraction library (not pyATS).
 </details>
 
 **D3-Q8.** *(Topic 3.3 · multiple-answer)* Which are correct pyATS facts? (Select all that apply)
 
-- A. A testbed file is YAML describing devices/credentials/OS
-- B. AEtest is used to develop/execute test jobs and scripts
+- A. AEtest is used to develop/execute test jobs and scripts
+- B. pyATS requires the device to run SNMP only
 - C. Genie parses CLI output into structured data
-- D. pyATS requires the device to run SNMP only
+- D. A testbed file is YAML describing devices/credentials/OS
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Testbed = YAML device description; AEtest = test jobs/scripts; Genie = CLI→structured-data. D is wrong — pyATS connects via CLI/SSH (or APIs), not SNMP-only.
+**A, C, D.** Testbed = YAML device description; AEtest = test jobs/scripts; Genie = CLI→structured-data. B is wrong — pyATS connects via CLI/SSH (or APIs), not SNMP-only.
 </details>
 
 **D3-Q9.** *(Topic 3.3 · matrix)* Tick the correct pyATS component for each task:
 
-| Requirement | Testbed file | Genie | AEtest |
+| Requirement | AEtest | Genie | Testbed file |
 |---|---|---|---|
-| Describe devices/credentials/OS in YAML |  |  |  |
-| Convert CLI output to structured data |  |  |  |
 | Develop/execute test jobs to verify health |  |  |  |
+| Convert CLI output to structured data |  |  |  |
+| Describe devices/credentials/OS in YAML |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
 **Describe devices/credentials/OS in YAML → Testbed file; Convert CLI output to structured data → Genie; Develop/execute test jobs to verify health → AEtest.** Testbed file describes devices/credentials/OS; Genie parses CLI output; AEtest develops/executes test jobs.
+</details>
+
+**D3-Q21.** *(Topic 3.3 · drag-and-drop)* Arrange one pyATS health-check run in stage order (the order you isolate when it fails):
+
+```
+[ ] Execute the AEtest job and assert health conditions
+[ ] Load the testbed (devices, credentials, connections)
+[ ] Gather state with Genie parse()/learn()
+[ ] Connect to the device (via=)
+```
+
+<details>
+<summary>Answer & explanation</summary>
+**Load the testbed (devices, credentials, connections) → Connect to the device (via=) → Gather state with Genie parse()/learn() → Execute the AEtest job and assert health conditions.** Testbed describes devices → connect → Genie converts CLI to structured state (parse) or normalized models (learn) → AEtest asserts. When a job fails, isolate WHICH stage broke (testbed/credentials vs parser vs assertions) before changing code.
 </details>
 
 > **Summary:** Build pyATS tests in three stages: the testbed file describes devices/credentials/OS for IOS, IOS XE, and NX-OS (3.3.a); Genie parsers and models convert CLI output into structured data via parse/learn (3.3.b); AEtest jobs package health assertions and run via 'pyats run job' against the testbed (3.3.c). Troubleshoot by isolating which stage broke.
@@ -1395,6 +1526,8 @@ class CampusHealth(aetest.Testcase):
 ---
 
 ## Topic 3.4 — Design a model-driven telemetry solution
+
+Mental model: model-driven telemetry is a subscription, not polling — the for gNMI dial-in: negotiate models/encodings in Capabilities, then Subscribe streams (Cisco gRPC dial-out instead uses statically configured subscriptions with encode-kvgpb — no Capabilities exchange) YANG data. The design question is connection direction: dial-in needs inbound reachability, gRPC dial-out is the only shape that works behind NAT and firewalls.
 
 This topic tests designing a model-driven telemetry (MDT) solution based on business and technical requirements, choosing among gNMI dial-in, gRPC dial-out, and NETCONF dial-in. You must understand the gNMI RPC surface (Capabilities, Get, Set, Subscribe) and capability negotiation, subscription streaming modes (ONCE, STREAM, SAMPLE), wire encodings (Protobuf/JSON-IETF/gRPC variants such as kvGPB), and — critically — who opens the connection: dial-in means the collector connects to the device, dial-out means the device connects to the collector.
 
@@ -1411,6 +1544,7 @@ This topic tests designing a model-driven telemetry (MDT) solution based on busi
 - **Encodings: Protobuf / JSON-IETF / gRPC variants** — The wire format is negotiated in Capabilities: Protobuf variants (Cisco's kvGPB — CLI keyword encode-kvgpb), JSON, and JSON-IETF. The gRPC transport for Cisco MDT uses kvGPB encoding; JSON-IETF is the YANG-modeled JSON form.
 - **YANG models & XPath paths** — Every streamed metric lives in a YANG model (module → grouping → leaf), addressed by an XPath filter such as /process-cpu-ios-xe-oper:cpu-usage/cpu-utilization/five-seconds. Design starts by locating the model elements for the required metrics.
 - **Secure streams (TLS)** — gRPC telemetry streams can be secured with TLS (and mutual TLS with client certificates); TLS is only available on the grpc transport. Design requirements for confidentiality and authenticated collectors are satisfied here, not on plaintext TCP.
+- **Protobuf, YANG and XPath (60-second primer)** — YANG models data as trees (module/container/list-with-key/leaf). XPath addresses one leaf in that tree. Protobuf (GPB) is the binary wire encoding of those values; kvGPB is Cisco MDT's key-value flavour. Capabilities negotiation = both sides list supported models/encodings before subscribing.
 
 ### Installation & setup — pygnmi (Python gNMI client)
 
@@ -1438,7 +1572,7 @@ netconf-yang
 python3 -c "from pygnmi.client import gNMIclient; print('pygnmi OK')"
 ```
 
-*On the device side also confirm 'show platform software yang-management process' shows ncsshd and gnmib Running.*
+*On the device side also confirm 'show platform software yang-management process' shows ncsshd Running (gnmib is the gNMI dial-in server process — dial-out needs ncsshd/netconf-yang).*
 
 
 ### How it works: architecture and the three interfaces
@@ -1454,7 +1588,7 @@ An MDT solution has three parts: devices streaming telemetry (IOS/IOS XE/NX-OS/X
 | Telemetry operation | Subscribe RPC | Subscription stream | Subscription via NETCONF |
 | Typical use | Managed lab, collector-reachable fleet | Branch/edge devices behind firewalls | NETCONF-centric environments |
 - gNMI RPCs: Capabilities (negotiation), Get (one-shot), Set (config), Subscribe (telemetry).
-- Subscription modes: ONCE (single sample), STREAM (continuous), SAMPLE (periodic interval).
+- Subscription modes exist at TWO levels: list-level ONCE/STREAM/POLL (POLL = collector polls on an interval) and per-subscription SAMPLE (periodic) vs ON_CHANGE (event-driven). gNMI sample_interval is in nanoseconds; Cisco CLI update-policy periodic is in centiseconds (100 = 1 s).
 - Encodings negotiated: Protobuf/kvGPB, JSON, JSON-IETF; gRPC transport uses kvGPB.
 - IOS XE prerequisites for gRPC dial-out: netconf ssh and netconf-yang enabled (ncsshd/gnmib processes running).
 
@@ -1474,16 +1608,19 @@ Acme Corp's requirement email is explicit: 'our edge routers sit behind a firewa
 ```text
 SubscribeRequest {
   prefix: <device path prefix>
+  encoding: PROTO            # LIST level: negotiated encoding (kvGPB is Cisco MDT's PROTO form)
+  mode: STREAM               # LIST level: ONCE | STREAM | POLL
   subscribe: SubscriptionList {
     subscription: [{
       path: {origin: 'openconfig-interfaces'  element: 'interface'  name: 'Gi0/2'}
-      mode: STREAM            # ONCE | STREAM | SAMPLE
-      # sample_interval: <cadence>  # set when mode: SAMPLE
+      mode: SAMPLE           # PER-SUBSCRIPTION: SAMPLE (periodic) | ON_CHANGE (event-driven)
+      sample_interval: 10000000000   # NANOSECONDS: 10 s here (Cisco CLI periodic is centiseconds!)
     }]
   }
 }
 # Capability negotiation happens first: both sides exchange supported
 # models + encodings; Subscribe must use a mutually supported encoding.
+# Cisco CLI maps: update-policy periodic 1000 == sample_interval 10 s; on-change == ON_CHANGE.
 ```
 *IOS XE gRPC dial-out subscription — real CLI (Cisco doc 222054)* (text)
 
@@ -1546,9 +1683,16 @@ Answer: r1 → gNMI dial-in; r2 → gRPC dial-out; r3 → NETCONF dial-in (D3-Q1
 
 </details>
 
+### Key takeaways
+
+- Telemetry is the Subscribe RPC after Capabilities negotiation of models and encodings; modes exist at two levels (list ONCE/STREAM/POLL, per-subscription SAMPLE/ON_CHANGE) and gNMI sample_interval is nanoseconds.
+- Dial-in (gNMI or NETCONF) means the collector initiates and needs inbound reachability; gRPC dial-out means the device initiates and is mandatory behind NAT/firewalls.
+- Cisco MDT dial-out uses encode-kvgpb with receiver ... protocol grpc-tcp (plaintext) or grpc-tls profile (secured); update-policy periodic is centiseconds (100 = 1 s).
+- Generic gNMI negotiates PROTO/JSON_IETF/BYTES encodings — kvGPB is the Cisco MDT requirement, not a gRPC universal.
+
 ### Subtopic breakdown
 
-#### gNMI dial-in — collector opens the session to the device
+#### 3.4.gnmi-dial-in — gNMI dial-in — collector opens the session to the device
 
 Dial-in means the collector initiates: it opens a gRPC session to the device's gRPC endpoint and issues gNMI RPCs. The gNMI surface has four RPCs — Capabilities (negotiate supported models and encodings), Get (one-shot state), Set (configuration), and Subscribe (telemetry: the client subscribes to paths and receives a continuous stream of updates). Telemetry is the Subscribe RPC — the single answer for 'which gNMI RPC is telemetry'. A subscription must use encodings and paths both sides support, so a mismatch is the common 'subscription never delivers' failure. gNMI dial-in requires inbound reachability to the device, which suits a managed lab or a fleet the collector can reach directly.
 pygnmi is the maintained pure-Python gNMI client (the PyPI package named 'gnmi' is a placeholder stub at 0.0.0a0 — don't install it by name). It implements all four RPCs over either an insecure or a TLS-secured gRPC channel, so production scripts pass real credentials over TLS. On the device side the gRPC/NETCONF infrastructure must be running (netconf ssh and netconf-yang on IOS XE), otherwise the yang-management processes are down and the session never comes up — verify with show platform software yang-management process before blaming the collector.
@@ -1563,7 +1707,7 @@ target = (os.environ['SW1_HOST'], int(os.environ['GRPC_PORT']))
 with gNMIclient(target=target,
                 username=os.environ['SW1_USER'],
                 password=os.environ['SW1_PASS'],
-                insecure=False) as gc:          # TLS channel, no plaintext creds
+                insecure=False, cacert='/path/to/ca.pem') as gc:  # TLS channel; cacert required when insecure=False
     caps = gc.capabilities()                    # RPC 1: negotiate models/encodings
     print([m['name'] for m in caps['supported_models']])
     state = gc.get(path=['openconfig-interfaces:interfaces'])   # RPC 2: one-shot
@@ -1571,7 +1715,7 @@ with gNMIclient(target=target,
     # RPC 3 is telemetry: gc.subscribe() streams SubscribeRequest updates
 ```
 
-#### gRPC dial-out — device opens the session to the collector
+#### 3.4.grpc-dial-out — gRPC dial-out — device opens the session to the collector
 
 Dial-out means the device initiates: it opens a gRPC session to the collector's listening socket — conventionally the Telegraf MDT listener on port 57000 — and streams the configured subscription. This is the only option for devices behind NAT or firewalls that permit no inbound connections, because no inbound ports are needed on the device side. On Cisco IOS XE the gRPC infrastructure depends on NETCONF: netconf ssh and netconf-yang must be enabled so the yang-management processes (ncsshd/gnmib) run. The encoding required for the gRPC transport is kvGPB (CLI keyword encode-kvgpb); JSON encodings on gRPC fail capability negotiation.
 *IOS XE gRPC dial-out — device-initiated subscription with an event-driven policy* (text)
@@ -1591,12 +1735,14 @@ R1#show telemetry connection all
 ```
 > **Warning:** Direction mnemonic: INward = collector initiates (dial-in); OUTward = device initiates (dial-out). Acme's edge routers sit behind a firewall with no inbound ports — the direction clause forces gRPC dial-out.
 
-#### NETCONF dial-in — NETCONF-based subscription (yang-push over SSH)
+#### 3.4.netconf-dial-in — NETCONF dial-in — NETCONF-based subscription (yang-push over SSH)
 
-NETCONF dial-in rides the NETCONF protocol surface: the collector connects over SSH (port 830 by convention) to the device and issues RPCs, including the yang-push create-subscription RPC, after which the device streams updates inside the NETCONF session. Choose it when the environment is NETCONF-centric or when policy mandates the NETCONF surface. Prerequisites on IOS XE are the same as for gRPC — netconf ssh and netconf-yang enabled — and the collector must have inbound reachability to the device, so this option does not work for NAT'd or firewalled edge devices.
-*NETCONF create-subscription RPC (ietf-yang-push) sent over SSH* (xml)
+NETCONF dial-in rides the NETCONF protocol surface: the collector connects over SSH (port 830 by convention) to the device and issues RPCs, including the yang-push establish-subscription RPC, after which the device streams updates inside the NETCONF session. Choose it when the environment is NETCONF-centric or when policy mandates the NETCONF surface. Prerequisites on IOS XE are the same as for gRPC — netconf ssh and netconf-yang enabled — and the collector must have inbound reachability to the device, so this option does not work for NAT'd or firewalled edge devices.
+*NETCONF establish-subscription RPC (ietf-yang-push) sent over SSH* (xml)
 
 ```xml
+# Schematic (ietf-yang-push over SSH): on IOS XE, named subscriptions are normally
+# configured (CLI/NETCONF edit-config), then established; see 3.5 for working CLI.
 <?xml version="1.0" encoding="UTF-8"?>
 <rpc message-id="101" xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
   <!-- create-subscription from the ietf-yang-push module -->
@@ -1641,57 +1787,57 @@ sw1#show telemetry ietf subscription all brief
 sw1#telnet 10.48.39.98 57000   # receiver port reachable from the device
 ```
 
-*Verification:* 'show platform software yang-management process' shows ncsshd/gnmib Running; 'show telemetry connection all' shows the peer 10.48.39.98:57000 in State Active ('Connection up'); 'show telemetry ietf subscription all brief' shows subscription 100 State Valid; the collector (Telegraf) receives measurement points tagged subscription=100.
+*Verification:* 'show platform software yang-management process' shows ncsshd Running; 'show telemetry connection all' shows the peer 10.48.39.98:57000 in State Active ('Connection up'); 'show telemetry ietf subscription all brief' shows subscription 100 State Valid; the collector (Telegraf) receives measurement points tagged subscription=100.
 
 ### Practice questions (scenario-driven)
 
 **D3-Q10.** *(Topic 3.4 · single-choice)* Which telemetry interface works when the device is behind NAT/firewall with no inbound ports?
 
 - A. gNMI dial-in
-- B. gRPC dial-out
+- B. CLI scraping
 - C. SNMP polling
-- D. CLI scraping
+- D. gRPC dial-out
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. gRPC dial-out lets the device open the session to the collector (device → collector), so devices behind NAT/firewall need no inbound ports. gNMI dial-in requires the collector to reach the device inbound.
+**D.** gRPC dial-out lets the device open the session to the collector (device → collector), so devices behind NAT/firewall need no inbound ports. gNMI dial-in requires the collector to reach the device inbound.
 </details>
 
 **D3-Q11.** *(Topic 3.4 · matrix)* Tick the correct telemetry interface for each requirement:
 
-| Requirement | gNMI dial-in | gRPC dial-out | NETCONF dial-in |
+| Requirement | gRPC dial-out | NETCONF dial-in | gNMI dial-in |
 |---|---|---|---|
-| Collector connects to device |  |  |  |
 | Device connects to collector (behind NAT) |  |  |  |
 | NETCONF-based subscription |  |  |  |
+| Collector connects to the device's gNMI service (named protocol: gNMI dial-in) |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
-**Collector connects to device → gNMI dial-in; Device connects to collector (behind NAT) → gRPC dial-out; NETCONF-based subscription → NETCONF dial-in.** Collector→device → gNMI dial-in; device→collector (behind NAT) → gRPC dial-out; NETCONF-based subscription → NETCONF dial-in.
+**Collector connects to the device's gNMI service (named protocol: gNMI dial-in) → gNMI dial-in; Device connects to collector (behind NAT) → gRPC dial-out; NETCONF-based subscription → NETCONF dial-in.** gNMI dial-in to the device's gNMI service → gNMI dial-in; device→collector behind NAT → gRPC dial-out; NETCONF-based subscription → NETCONF dial-in. (Direction alone is ambiguous — the named protocol decides.)
 </details>
 
-**D3-Q12.** *(Topic 3.4 · single-choice)* Which gNMI RPC is the telemetry (Subscribe) operation?
+**D3-Q12.** *(Topic 3.4 · single-choice)* A collector needs a CONTINUOUS STREAM of interface counters. Which gNMI RPC provides streaming telemetry (as opposed to capability discovery or one-shot reads)?
 
-- A. Capabilities
-- B. Get
-- C. Set
-- D. Subscribe
+- A. Subscribe
+- B. Capabilities
+- C. Get
+- D. Set
 
 <details>
 <summary>Answer & explanation</summary>
-**D.** D. Telemetry is the Subscribe RPC in the gNMI surface (Capabilities, Get, Set, Subscribe).
+**A.** The Subscribe RPC streams telemetry updates; Capabilities negotiates models/encodings, Get is a one-shot read, and Set writes configuration.
 </details>
 
 **D3-Q19.** *(Topic 3.4 · multiple-answer)* Which are correct model-driven telemetry facts? (Select all that apply)
 
-- A. MDT replaces SNMP polling by pushing structured updates
-- B. gNMI dial-in means the collector connects to the device
-- C. gRPC dial-out means the device connects to the collector
-- D. Telemetry requires the device to run CLI scraping only
+- A. gNMI dial-in means the collector connects to the device
+- B. MDT replaces SNMP polling by pushing structured updates
+- C. Telemetry requires the device to run CLI scraping only
+- D. gRPC dial-out means the device connects to the collector
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. MDT replaces SNMP polling by pushing updates; dial-in = collector→device; dial-out = device→collector. D is wrong — telemetry is model-driven push, not CLI scraping.
+**A, B, D.** MDT replaces SNMP polling by pushing updates; dial-in = collector→device; dial-out = device→collector. C is wrong — telemetry is model-driven push, not CLI scraping.
 </details>
 
 > **Summary:** Design MDT by reading the requirements: telemetry is the gNMI Subscribe RPC over negotiated capabilities and encodings (kvGPB on gRPC), with modes ONCE/STREAM/SAMPLE setting cadence. Dial-in means collector→device (gNMI or NETCONF); dial-out means device→collector and is the only option for devices behind NAT/firewalls. Verify with show telemetry connection/subscription state.
@@ -1699,6 +1845,8 @@ sw1#telnet 10.48.39.98 57000   # receiver port reachable from the device
 ---
 
 ## Topic 3.5 — Create YANG model-driven telemetry subscriptions (Telegraf + Grafana)
+
+Mental model: a telemetry subscription is four choices — which YANG leaf (XPath), which cadence (periodic centiseconds or on-change), which stream and encoding (kvGPB for Cisco MDT), and which receiver (dial-out, grpc-tls profile when TLS is required). Telegraf receives, InfluxDB stores, Grafana draws.
 
 This topic tests creating YANG model-driven telemetry subscriptions for a provided visualization tool — the TIG stack (Telegraf → InfluxDB → Grafana). Five lettered subtopics: 3.5.a identify model elements and cadence, 3.5.b on-change or event-driven subscription modes, 3.5.c optimize frequency, 3.5.d dial-out subscription, and 3.5.e secure telemetry streams (TLS/mTLS, auth). You must turn a business requirement ('show me CPU/interface health') into a working subscription: YANG model path, encoding, cadence, receiver, and transport security.
 
@@ -1714,7 +1862,8 @@ This topic tests creating YANG model-driven telemetry subscriptions for a provid
 - **3.5.e — Secure telemetry streams** — TLS secures the gRPC stream (TLS is only supported on the grpc transport). Telegraf configures it with tls_cert/tls_key (server) and tls_allowed_cacerts (client authentication = mutual TLS); the device side uses trustpoints/certificates. Plaintext TCP is not secure.
 - **Telegraf cisco_telemetry_mdt input** — A service input plugin that receives Cisco MDT streams over grpc or tcp, decodes the GPB-KV (kvGPB) encoding, and writes measurements/fields/tags to InfluxDB. It receives and stores the stream — it does not send CLI, parse YANG into Python objects, or replace SNMP. *(tool: telegraf)*
 - **TIG stack roles** — Telegraf receives the stream, InfluxDB stores time-series points (measurements named by the encoding path, e.g. Cisco-IOS-XE-process-cpu-oper:cpu-usage/cpu-utilization), and Grafana renders dashboards against InfluxDB via a data source. Aliases in Telegraf map long paths to short measurement names.
-- **kvGPB encoding** — kvGPB (self-describing Google Protocol Buffers, key-value form) is the encoding required when the transport is gRPC — the CLI keyword is encode-kvgpb. JSON/JSON-IETF encodings exist for other transports, but the exam's gRPC subscriptions use kvGPB.
+- **kvGPB encoding** — kvGPB (self-describing Google Protocol Buffers, key-value form) is the encoding required for Cisco IOS XE MDT gRPC dial-out (encode-kvgpb); generic gNMI negotiates PROTO/JSON_IETF/BYTES via Capabilities — the CLI keyword is encode-kvgpb. JSON/JSON-IETF encodings exist for other transports, but the exam's gRPC subscriptions use kvGPB.
+- **PKI and mTLS (60-second primer)** — A CA signs certificates binding a name to a public key. TLS server authentication: client verifies the server cert chains to a trusted CA and matches the name (SAN). mTLS adds client authentication: the client also presents a CA-signed cert. tls_allowed_cacerts lists the CA that signed the CLIENT cert.
 
 ### Installation & setup — Telegraf
 
@@ -1794,6 +1943,12 @@ echo 'deb [signed-by=/etc/apt/keyrings/influxdata-archive_compat.gpg] https://re
 ```bash
 sudo apt-get update && sudo apt-get install -y influxdb
 sudo systemctl enable --now influxdb
+# PIN InfluxDB 1.x: the Telegraf/Grafana config in this topic uses the 1.x
+# database/InfluxQL model. Current InfluxData apt serves 2.x (buckets/Flux) -\n# install the 1.x package explicitly and verify with: influx -execute 'SHOW DATABASES'
+# EXAM ENVIRONMENT NOTE: Cisco's official v1.2 equipment list ships InfluxDB 3.4
+# (with Telegraf 1.36 / Grafana 12.2). This topic teaches the 1.x InfluxQL model
+# from Cisco doc 222054 - if your lab image runs 3.x, check its bucket/database
+# and query-language settings instead of assuming 1.x semantics.
 ```
 
 *InfluxDB listens on 127.0.0.1:8086 — the URL Telegraf's outputs.influxdb points at.*
@@ -1928,6 +2083,13 @@ Answer: r1 → YANG model; r2 → XPath filter; r3 → encoding; r4 → frequenc
 
 </details>
 
+### Key takeaways
+
+- Find the leaf in the YANG model first (module to container/list to leaf), then write the XPath filter — 3.5.a.
+- periodic suits continuous gauges sized to the dashboard (hundredths of a second); on-change suits sparse state leaves (oper-status), never always-changing counters — 3.5.b/c.
+- Dial-out receiver port is conventionally 57000 at Telegraf's cisco_telemetry_mdt listener; the device side needs netconf ssh + netconf-yang running — 3.5.d.
+- Secured streams need matching sides: device grpc-tls profile with trustpoints, Telegraf tls_cert/tls_key plus tls_allowed_cacerts = the CA that signed the client cert — 3.5.e.
+
 ### Subtopic breakdown
 
 #### 3.5.a — Identify model elements and cadence
@@ -2017,17 +2179,28 @@ TLS secures the gRPC stream — and TLS is only supported on the grpc transport,
 *Certificate material for the TLS-secured stream (device trustpoint + Telegraf keys)* (bash)
 
 ```bash
-# 3.5.e -- certificate material for the TLS-secured gRPC stream
-openssl req -x509 -newkey rsa:2048 -nodes \
-  -keyout key.pem -out cert.pem -days 365 \
+# 3.5.e -- mTLS for the dial-out stream: ONE CA signs both sides' certs.
+# 1) Create the CA once (self-signed root):
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+  -keyout ca.key -out ca.pem -subj "/CN=acme-telemetry-ca"
+# 2) Telegraf SERVER cert/key (SAN = the name devices dial), signed by the CA:
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
   -subj "/CN=telegraf.acme.example"
-openssl genrsa -out clientkey.pem 2048
-openssl req -new -key clientkey.pem -out clientreq.csr \
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
+  -days 825 -out server.crt -extensions v3_req \
+  -extfile <(printf '[v3_req]\nsubjectAltName=DNS:telegraf.acme.example')
+# 3) DEVICE client cert/key presented by the router in the mTLS handshake, same CA:
+openssl req -newkey rsa:2048 -nodes -keyout router1.key -out router1.csr \
   -subj "/CN=router1.acme.example"
-# Sign clientreq.csr with the CA to produce clientca.pem, then configure
-# Telegraf: tls_cert = cert.pem, tls_key = key.pem,
-#           tls_allowed_cacerts = [clientca.pem]   (mutual TLS client auth)
-# Device side: crypto pki trustpoint + certificates feed the stream's trust.
+openssl x509 -req -in router1.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
+  -days 825 -out router1.crt
+# Install ca.pem + router1.crt/key on the device as trustpoints, then point the
+# telemetry profile at them. Telegraf side: tls_cert=server.crt, tls_key=server.key,
+# tls_allowed_cacerts=[ca.pem] (the CA that signed the CLIENT cert, not the client file).
+# Device receiver MUST then use grpc-tls (grpc-tcp is plaintext and will fail the handshake):
+#   telemetry protocol grpc profile SECURE-DIALOUT
+#     trustpoint ca-trustpoint client-id router1.acme.example
+#   receiver ip address 10.48.39.98 57000 protocol grpc-tls profile SECURE-DIALOUT
 ```
 > **Warning:** Missing or misordered tls_cert/tls_key, or wrong tls_allowed_cacerts, cause handshake errors — and TLS only exists on the grpc transport. Never answer that plaintext tcp satisfies a security requirement.
 
@@ -2054,7 +2227,7 @@ WLC(config-mdt-subs)#receiver ip address 10.48.39.98 57000 protocol grpc-tcp
 [[outputs.influxdb]]
   urls = ["http://127.0.0.1:8086"]
   database = "TELEGRAF"
-# InfluxDB CLI: create database TELEGRAF and user telegraf; Grafana: add InfluxDB data source
+# InfluxDB CLI: CREATE DATABASE TELEGRAF; CREATE USER telegraf WITH PASSWORD '...' WITH ALL PRIVILEGES ON TELEGRAF (matches the Telegraf output auth above); Grafana: add InfluxDB data source
 # Grafana panel: measurement Cisco-IOS-XE-process-cpu-oper:cpu-usage/cpu-utilization, field five_seconds
 ```
 
@@ -2064,66 +2237,78 @@ WLC(config-mdt-subs)#receiver ip address 10.48.39.98 57000 protocol grpc-tcp
 
 **D3-Q13.** *(Topic 3.5 · single-choice)* Which stack receives the telemetry stream and stores it for Grafana dashboards?
 
-- A. Cobra SDK
-- B. Telegraf (cisco_telemetry_mdt) → InfluxDB → Grafana
-- C. splunk-sdk
-- D. pyATS
+- A. pyATS
+- B. Cobra SDK
+- C. Telegraf (cisco_telemetry_mdt) → InfluxDB → Grafana
+- D. splunk-sdk
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. The TIG stack (Telegraf, InfluxDB, Grafana): Telegraf's cisco_telemetry_mdt input receives the stream and stores it in InfluxDB; Grafana renders dashboards.
+**C.** The TIG stack (Telegraf, InfluxDB, Grafana): Telegraf's cisco_telemetry_mdt input receives the stream and stores it in InfluxDB; Grafana renders dashboards.
 </details>
 
 **D3-Q14.** *(Topic 3.5 · multiple-answer)* Which are correct MDT subscription facts? (Select all that apply)
 
-- A. The metric path is found by inspecting the YANG model (module → grouping → leaf)
-- B. Encoding must be kvGPB when using the gRPC transport
-- C. Frequency is configured in 100ths of a second
-- D. SNMP polling is the recommended model-driven push method
+- A. On Cisco IOS XE MDT gRPC dial-out, the encoding is kvGPB (encode-kvgpb)
+- B. The metric path is found by inspecting the YANG model (module → grouping → leaf)
+- C. SNMP polling is the recommended model-driven push method
+- D. On IOS XE, update-policy periodic values are in hundredths of a second (periodic 1000 = 10 s)
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. The metric path comes from the YANG model; gRPC uses kvGPB encoding; frequency is in 100ths of a second. D is wrong — SNMP polling is what MDT replaces; MDT pushes model-driven updates.
+**A, B, D.** The metric path comes from the YANG model; on IOS XE MDT gRPC dial-out the encoding is kvGPB, and periodic frequency is in hundredths of a second. SNMP polling is what MDT replaces, so that option is wrong.
 </details>
 
-**D3-Q15.** *(Topic 3.5 · drag-and-drop)* Arrange the MDT subscription configuration in correct order:
+**D3-Q15.** *(Topic 3.5 · drag-and-drop)* Arrange the MDT subscription DESIGN workflow in logical order (design-time steps before validating on the device):
 
 ```
 [ ] Set receiver IP/port + protocol
+[ ] Set stream type + frequency
 [ ] Identify the YANG metric path (module → grouping → leaf)
 [ ] Set encoding (kvGPB for gRPC) + XPath filter
-[ ] Set stream type + frequency
 ```
 
 <details>
 <summary>Answer & explanation</summary>
-**Identify the YANG metric path (module → grouping → leaf) → Set encoding (kvGPB for gRPC) + XPath filter → Set stream type + frequency → Set receiver IP/port + protocol.** Correct order: identify the YANG metric path → set encoding + XPath filter → set stream type + frequency → set receiver IP/port + protocol. Order matters for a valid subscription.
+**Identify the YANG metric path (module → grouping → leaf) → Set encoding (kvGPB for gRPC) + XPath filter → Set stream type + frequency → Set receiver IP/port + protocol.** Logical design order: identify the YANG metric path → set encoding + XPath filter → set stream type + frequency → set receiver IP/port + protocol. (The device CLI accepts these lines in any order within the subscription submode and validates on exit — this item tests the design workflow, not a device-enforced sequence.)
 </details>
 
 **D3-Q16.** *(Topic 3.5 · single-choice)* What does the Telegraf cisco_telemetry_mdt input module do?
 
-- A. Sends CLI commands to the device
-- B. Receives the telemetry stream and stores it (e.g. in InfluxDB)
-- C. Parses YANG models into Python objects
+- A. Parses YANG models into Python objects
+- B. Sends CLI commands to the device
+- C. Receives the telemetry stream and stores it (e.g. in InfluxDB)
 - D. Replaces SNMP polling on the device
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Telegraf's cisco_telemetry_mdt input receives the telemetry stream and stores it (e.g. in InfluxDB) for Grafana. It does not send CLI, parse YANG into Python, or replace SNMP.
+**C.** Telegraf's cisco_telemetry_mdt input receives the telemetry stream and stores it (e.g. in InfluxDB) for Grafana. It does not send CLI, parse YANG into Python, or replace SNMP.
 </details>
 
 **D3-Q20.** *(Topic 3.5 · matrix)* Tick the correct MDT subscription element for each need:
 
-| Requirement | YANG model | XPath filter | Encoding | Frequency |
+| Requirement | XPath filter | Encoding | YANG model | Frequency |
 |---|---|---|---|---|
-| Locate the CPU metric element |  |  |  |  |
 | Select which metrics to stream |  |  |  |  |
+| Locate the CPU metric element |  |  |  |  |
 | Choose wire encoding for gRPC |  |  |  |  |
 | Control how often updates arrive |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
 **Locate the CPU metric element → YANG model; Select which metrics to stream → XPath filter; Choose wire encoding for gRPC → Encoding; Control how often updates arrive → Frequency.** YANG model identifies the metric element; the XPath filter selects which metrics stream; encoding (kvGPB for gRPC) sets wire format; frequency controls update cadence.
+</details>
+
+**D3-Q22.** *(Topic 3.5 · multiple-answer)* Which are correct YANG telemetry subscription facts? (Select all that apply)
+
+- A. Pairing on-change with interface statistics counters is the efficient default for high-churn metrics
+- B. When Telegraf requires TLS, the device receiver must use grpc-tls with a trustpoint profile (grpc-tcp is plaintext)
+- C. update-policy on-change suits sparse state leaves (e.g. interface oper-status); on always-changing counters it floods the collector
+- D. On IOS XE, update-policy periodic values are in hundredths of a second (periodic 100 = 1 s, 1000 = 10 s)
+
+<details>
+<summary>Answer & explanation</summary>
+**B, C, D.** On-change is for sparse state transitions; counters that change constantly belong on a periodic cadence you size to the dashboard. IOS XE periodic units are centiseconds. A TLS-expecting Telegraf needs a grpc-tls profile receiver on the device — grpc-tcp will fail the handshake.
 </details>
 
 > **Summary:** Turn requirements into a subscription: YANG model → XPath filter for the metric (3.5.a), on-change vs periodic mode (3.5.b), frequency in hundredths of a second optimized for the dashboard (3.5.c), dial-out receiver with kvGPB over grpc-tcp (3.5.d), and TLS/mTLS on the stream (3.5.e). Telegraf receives and stores the stream in InfluxDB; Grafana renders it — the TIG stack.

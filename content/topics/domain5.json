@@ -12,12 +12,12 @@
       "id": "5.1",
       "num": "5.1",
       "title": "Leverage OWASP secure coding practices",
-      "what": "The OWASP Secure Coding Practices checklist is the canonical baseline for secure code, and topic 5.1 tests applying its six lettered subtopics — 5.1.a input validation, 5.1.b authentication/password management, 5.1.c access control, 5.1.d cryptographic practices, 5.1.e error handling/logging, 5.1.f communication security — to scenario requirements. You must know what each subtopic mandates, recognize insecure patterns, and map requirements to the correct subtopic. The scenario is Acme Corp hardening its platform after a security review.",
+      "what": "Mental model: the client side is untrusted and the server side is the only trusted system, so every input is validated on the server and every failure denies by default. The six OWASP subtopics are one checklist applied six ways: validate, authenticate with salted hashes, authorize centrally, use strong crypto correctly, log without leaking, and never fall back from TLS.\n\nThe OWASP Secure Coding Practices checklist is the canonical baseline for secure code, and topic 5.1 tests applying its six lettered subtopics — 5.1.a input validation, 5.1.b authentication/password management, 5.1.c access control, 5.1.d cryptographic practices, 5.1.e error handling/logging, 5.1.f communication security — to scenario requirements. You must know what each subtopic mandates, recognize insecure patterns, and map requirements to the correct subtopic. The scenario is Acme Corp hardening its platform after a security review.",
       "why": "Module 1 items are single-choice (which practice is violated), multiple-answer (which practices are correct), drag-and-drop matching (subtopic to requirement), and matrix tables (requirement to subtopic). Module 2 tasks are hands-on hardening of login endpoints and validation code.",
       "concepts": [
         {
           "term": "OWASP Secure Coding Practices checklist",
-          "detail": "The canonical, tool-agnostic security checklist whose sections map one-to-one onto the six v1.2 subtopics; the exam tests these requirements, not vendor advice.",
+          "detail": "The canonical, tool-agnostic security checklist whose sections include the six areas the v1.2 blueprint cuts out as 5.1.a–f (the checklist has additional sections beyond the exam subset); the exam tests these requirements, not vendor advice.",
           "tool": "OWASP"
         },
         {
@@ -34,7 +34,7 @@
         },
         {
           "term": "5.1.d Cryptographic practices",
-          "detail": "Crypto modules fail securely; strong algorithms (authenticated AES-GCM, SHA-256+ for integrity); validate certificates including hostname verification."
+          "detail": "Crypto modules fail securely; approved algorithms from trusted implementations, protect secrets, fail securely (certificate domain-name validity sits under Communication security; AES-GCM preference is modern crypto-storage guidance, SHA-256+ for integrity)."
         },
         {
           "term": "5.1.e Error handling & logging",
@@ -43,6 +43,10 @@
         {
           "term": "5.1.f Communication security",
           "detail": "Failed TLS must never fall back to insecure; TLS for all authenticated/sensitive content; a single standard TLS implementation configured appropriately."
+        },
+        {
+          "term": "Trust boundary, hashing vs encryption (60-second primer)",
+          "detail": "The client/network side is UNTRUSTED; only code/data on the server (trusted system) counts. Hashing is one-way (passwords: salted + slow hashes like Argon2id first choice, scrypt if unavailable, bcrypt legacy-only (work factor 10+), PBKDF2-HMAC-SHA256 at 600k where FIPS compliance is required). Encryption is reversible with a key (confidentiality); never encrypt passwords you could hash, and never hash data you must recover."
         }
       ],
       "install": [
@@ -96,38 +100,45 @@
               "columns": [
                 "Subtopic",
                 "What the checklist requires",
-                "What breaks without it"
+                "What breaks without it",
+                "Insecure pattern to reject"
               ],
               "rows": [
                 [
                   "5.1.a Input validation",
                   "Validate on a trusted system; reject on failure; add controls for hazardous input",
-                  "Injection and overflow attacks succeed"
+                  "Injection and overflow attacks succeed",
+                  "Relying on client-side checks; concatenating user input into SQL or os.system()"
                 ],
                 [
                   "5.1.b Authentication & password management",
                   "Require auth; centralized; fail securely; salted one-way hashes (not MD5); credentials via POST over TLS; MFA",
-                  "Enumeration, brute-force, credential theft"
+                  "Enumeration, brute-force, credential theft",
+                  "Unsalted MD5/SHA-1 hashes; \"Invalid username\" vs \"Invalid password\" messages (account enumeration)"
                 ],
                 [
                   "5.1.c Access control",
                   "Single site-wide authz component; fail securely; restrict to authorized users",
-                  "Privilege escalation, bypassed routes"
+                  "Privilege escalation, bypassed routes",
+                  "Per-route ad-hoc checks; allowing access when the authz service errors"
                 ],
                 [
                   "5.1.d Cryptographic practices",
                   "Crypto fails securely; strong algorithms (AES-GCM, SHA-256+); validate certs incl. hostname",
-                  "Downgrade attacks, forged certs"
+                  "Downgrade attacks, forged certs",
+                  "verify=False in requests; MD5/SHA-1 for integrity checks"
                 ],
                 [
                   "5.1.e Error handling & logging",
                   "No stack traces; generic messages; deny by default; log success+failure on a trusted system; restrict access; hash-validate integrity",
-                  "Information disclosure, untraceable incidents"
+                  "Information disclosure, untraceable incidents",
+                  "Returning traceback.format_exc() in HTTP 500 responses"
                 ],
                 [
                   "5.1.f Communication security",
                   "TLS always; no insecure fallback; single standard TLS implementation",
-                  "Credential interception, session hijacking"
+                  "Credential interception, session hijacking",
+                  "Falling back to plaintext HTTP when the TLS handshake fails"
                 ]
               ]
             },
@@ -163,7 +174,7 @@
             },
             {
               "kind": "para",
-              "text": "Exam angle: matrix rows like \"reject malformed input\" map to input validation, and \"all validation failures should result in input rejection\" is correct (D5-Q2 option A). Input concatenated into a command or query is always an input-validation violation."
+              "text": "Exam angle: matrix rows like \"reject malformed input\" map to input validation, and \"all validation failures should result in input rejection\" is correct (D5-Q2 option D). Input concatenated into a command or query is always an input-validation violation."
             }
           ]
         },
@@ -184,7 +195,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Secure: salted one-way hash, generic message, failures logged",
-              "code": "import hashlib, hmac, os, logging\n\nlogging.basicConfig(filename=\"/var/log/automation/auth_audit.log\", level=logging.INFO)\n\ndef store_password(password):\n    # salted one-way hash: PBKDF2-HMAC-SHA256, 200k iterations — never MD5\n    salt = os.urandom(16)\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, 200_000)\n    return f\"pbkdf2_sha256${salt.hex()}${digest.hex()}\"\n\ndef check_login(username, password):\n    # credentials arrive via HTTPS POST body only (encrypted connection)\n    stored = USERS.get(username)              # centralized lookup on the trusted system\n    if stored is None:\n        logging.info(\"auth_failure: unknown user\")\n        return \"Invalid username and/or password\"   # generic — no field disclosure\n    _, salt_hex, digest_hex = stored.split(\"$\")\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), bytes.fromhex(salt_hex), 200_000)\n    if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):\n        logging.info(\"auth_failure: bad password\")\n        return \"Invalid username and/or password\"\n    logging.info(\"auth_success: %s\", username)\n    return issue_session_token(username)      # MFA step for high-value accounts"
+              "code": "import hashlib, hmac, os, logging\n\nlogging.basicConfig(filename=\"./logs/auth_audit.log\", level=logging.INFO)\n\ndef store_password(password):\n    # salted one-way hash: PBKDF2-HMAC-SHA256, 600k iterations (current OWASP guidance) — never MD5\n    salt = os.urandom(16)\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, 600_000)\n    return f\"pbkdf2_sha256${salt.hex()}${digest.hex()}\"\n\ndef check_login(username, password):\n    # credentials arrive via HTTPS POST body only (encrypted connection)\n    stored = USERS.get(username)              # centralized lookup on the trusted system\n    if stored is None:\n        logging.info(\"auth_failure: unknown user\")\n        return \"Invalid username and/or password\"   # generic — no field disclosure\n    _, salt_hex, digest_hex = stored.split(\"$\")\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), bytes.fromhex(salt_hex), 600_000)\n    if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):\n        logging.info(\"auth_failure: bad password\")\n        return \"Invalid username and/or password\"\n    logging.info(\"auth_success: %s\", username)\n    return issue_session_token(username)      # MFA step for high-value accounts"
             },
             {
               "kind": "para",
@@ -209,7 +220,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "5.1.d Insecure vs Secure certificate handling",
-              "code": "# INSECURE: verification disabled + weak hash for integrity\nrequests.get(url, verify=False)              # accepts ANY cert (expired, forged, wrong host)\nhashlib.md5(payload).hexdigest()             # MD5 integrity is trivially forgeable\n\n# SECURE: certificates validated incl. hostname; strong integrity hash\nimport ssl, requests\nctx = ssl.create_default_context()            # modern TLS defaults, verification ON\nctx.check_hostname = True                     # hostname verification is mandatory\nctx.verify_mode = ssl.CERT_REQUIRED\nsession = requests.Session()\nsession.verify = ctx                          # rejects expired/untrusted/mismatched certs\nhashlib.sha256(payload).hexdigest()           # SHA-256+ for integrity"
+              "code": "# INSECURE: verification disabled + weak hash for integrity\nimport ssl, requests, hashlib\ntry:\n    requests.get(url, verify=False, timeout=10)      # accepts ANY cert (expired, forged, wrong host)\nexcept Exception:\n    pass\nhashlib.md5(payload).hexdigest()             # MD5 integrity is trivially forgeable\n\n# SECURE: certificates validated incl. hostname; strong integrity hash.\n# NOTE: requests' verify= takes a BOOL or a CA-BUNDLE PATH — passing an\n# SSLContext object raises TypeError. Use verify=True / a bundle path, or a\n# custom HTTPAdapter backed by urllib3.PoolManager(ssl_context=ctx).\nctx = ssl.create_default_context()            # modern TLS defaults, verification ON\nctx.check_hostname = True                     # hostname verification is mandatory\nctx.verify_mode = ssl.CERT_REQUIRED\nsession = requests.Session()\nsession.verify = \"/etc/ssl/certs/ca-certificates.crt\"  # CA bundle path (distro-dependent; True = certifi bundle)\nhashlib.sha256(payload).hexdigest()           # SHA-256+ for integrity"
             },
             {
               "kind": "para",
@@ -234,13 +245,13 @@
               "kind": "code",
               "lang": "python",
               "caption": "5.1.e Secure: generic client error, full detail logged on trusted system",
-              "code": "import logging\nfrom flask import Flask, jsonify\n\nlogging.basicConfig(filename=\"/var/log/automation/audit.log\", level=logging.INFO)\napp = Flask(__name__)\n\n@app.errorhandler(Exception)\ndef handle_error(exc):\n    logging.exception(\"internal error\")           # full detail -> log only (trusted system)\n    return jsonify(error=\"request failed\"), 500   # generic message to client, NO stack trace"
+              "code": "import logging\nfrom flask import Flask, jsonify\n\nlogging.basicConfig(filename=\"./logs/audit.log\", level=logging.INFO)\napp = Flask(__name__)\n\n@app.errorhandler(Exception)\ndef handle_error(exc):\n    logging.exception(\"internal error\")           # full detail -> log only (trusted system)\n    return jsonify(error=\"request failed\"), 500   # generic message to client, NO stack trace"
             },
             {
               "kind": "code",
               "lang": "python",
               "caption": "5.1.f Secure: TLS everywhere, never fall back to insecure",
-              "code": "import requests\n\ndef fetch(url):\n    resp = requests.get(url, verify=\"/etc/ssl/certs/ca-certificates.crt\")\n    if resp.url.startswith(\"http://\"):    # downgrade detected -> refuse, never accept\n        raise RuntimeError(\"TLS required; insecure fallback forbidden\")\n    return resp\n# nginx: the :80 vhost only 301-redirects to https; no plaintext service is ever served"
+              "code": "import requests\n\ndef fetch(url):\n    # allow_redirects=False: inspect the redirect ourselves so a downgrade to\n    # plaintext is refused BEFORE any plaintext request is followed.\n    resp = requests.get(url, verify=\"/etc/ssl/certs/ca-certificates.crt\",\n                        allow_redirects=False, timeout=10)\n    if resp.is_redirect:\n        location = resp.headers.get(\"Location\", \"\")\n        if not location.startswith(\"https://\"):\n            raise RuntimeError(\"TLS downgrade in redirect; fallback forbidden\")\n    elif resp.url.startswith(\"http://\"):\n        raise RuntimeError(\"TLS required; insecure fallback forbidden\")\n    return resp\n# nginx: the :80 vhost only 301-redirects to https; no plaintext service is ever served"
             },
             {
               "kind": "para",
@@ -313,6 +324,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Validate on the trusted (server) system with allowlists and reject every failure; parameterized queries and argument lists only — never string-format SQL or shell commands with input.",
+                "Passwords are salted one-way hashes (PBKDF2 600k / bcrypt / Argon2 — never MD5 even salted, fast hashes stay brute-forceable), credentials travel over HTTPS POST, and failure messages stay generic (with a dummy hash on the unknown-user path to blunt timing enumeration).",
+                "One central authorization component that fails securely (deny by default on any error); crypto modules fail securely with cert validation including hostname — requests verify= takes a bool or CA path, never an SSLContext object.",
+                "Clients never see stack traces; log successes and failures on a trusted system, anchor log integrity off-host (hash/HMAC), and never fall back from failed TLS to plaintext."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -322,7 +347,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "The checklist mandates conducting all data validation on a trusted system — the server side of your application — and making every validation failure result in rejection of the input. Client-side validation is user experience, not security: an attacker posts directly to your API and never executes the browser checks you wrote. Validation here is the primary defense against injection attacks (SQL, shell command, LDAP, path traversal) and buffer-overflow attacks. When a requirement demands accepting hazardous input, the checklist says add controls around it rather than abandon validation."
+              "text": "The checklist mandates conducting all data validation on a trusted system — the server side of your application — and making every validation failure result in rejection of the input. Client-side validation is user experience, not security: an attacker posts directly to your API and never executes the browser checks you wrote. Validation complements the primary injection defenses (parameterized queries and strict allow-list mapping); it does not replace them (SQL, shell command, LDAP, path traversal) and buffer-overflow attacks. When a requirement demands accepting hazardous input, the checklist says add controls around it rather than abandon validation."
             },
             {
               "kind": "para",
@@ -332,7 +357,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Server-side allowlist validation with structured command arguments",
-              "code": "import re\nimport subprocess\n\nALLOWED_HOST = re.compile(r\"^[a-z0-9.-]{1,64}$\")\n\ndef ping_host(host):\n    # 5.1.a: validate on the TRUSTED system (server-side); reject on ANY failure\n    if not ALLOWED_HOST.fullmatch(host):\n        raise ValueError(\"invalid hostname\")\n    # structured argument LIST — no shell string, so there is no shell to exploit\n    result = subprocess.run(\n        [\"ping\", \"-c\", \"3\", host], capture_output=True, timeout=15, check=False\n    )\n    return result.stdout.decode()"
+              "code": "import re\nimport subprocess\n\nALLOWED_HOST = re.compile(r\"^(?!-)[a-z0-9.-]{1,64}$\")  # leading \"-\" would be parsed as a ping OPTION\n\ndef ping_host(host):\n    # 5.1.a: validate on the TRUSTED system (server-side); reject on ANY failure\n    if not ALLOWED_HOST.fullmatch(host):\n        raise ValueError(\"invalid hostname\")\n    # structured argument LIST — no shell string, so there is no shell to exploit\n    result = subprocess.run(\n        [\"ping\", \"-c\", \"3\", host], capture_output=True, timeout=15, check=False\n    )\n    return result.stdout.decode()"
             },
             {
               "kind": "callout",
@@ -347,7 +372,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Authentication and password management require authentication for all non-public resources, enforced on a trusted system through centralized controls that fail securely. Passwords must be stored as salted one-way hashes with cryptographically strong algorithms — MD5 is explicitly forbidden because it is fast and unsalted, making brute-force trivial. Credentials travel only in an HTTP POST body over an encrypted connection, never in a URL query string. High-value accounts require multi-factor authentication, and failure responses must not indicate which part of the credentials was incorrect."
+              "text": "Authentication and password management require authentication for all non-public resources, enforced on a trusted system through centralized controls that fail securely. Passwords must be stored as salted one-way hashes with cryptographically strong algorithms — MD5/SHA-1 are unsuitable because they are fast hashes — salting does not rescue a fast hash (the checklist requires strong salted one-way hashes and names no algorithm), making brute-force trivial. Credentials travel only in an HTTP POST body over an encrypted connection, never in a URL query string. High-value accounts require multi-factor authentication, and failure responses must not indicate which part of the credentials was incorrect."
             },
             {
               "kind": "para",
@@ -407,7 +432,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Strong integrity hash and a verification-on TLS context",
-              "code": "import hashlib\nimport hmac\nimport ssl\n\ndef integrity_tag(payload, key):\n    # SHA-256+ for integrity — never MD5/SHA-1 (trivially forgeable collisions)\n    return hmac.new(key, payload, hashlib.sha256).hexdigest()\n\ndef secure_context():\n    # validate certificates INCLUDING hostname verification; verification stays ON\n    ctx = ssl.create_default_context()\n    ctx.check_hostname = True\n    ctx.verify_mode = ssl.CERT_REQUIRED\n    return ctx\n\nsession_verify = secure_context()   # handed to requests via session.verify"
+              "code": "import hashlib\nimport hmac\nimport ssl\n\ndef integrity_tag(payload, key):\n    # SHA-256+ for integrity — never MD5/SHA-1 (trivially forgeable collisions)\n    return hmac.new(key, payload, hashlib.sha256).hexdigest()\n\ndef secure_context():\n    # validate certificates INCLUDING hostname verification; verification stays ON\n    ctx = ssl.create_default_context()\n    ctx.check_hostname = True\n    ctx.verify_mode = ssl.CERT_REQUIRED\n    return ctx\n\n# requests cannot take an SSLContext as verify= (it expects bool or CA path).\n# For a custom context, mount an adapter:\n#   from requests.adapters import HTTPAdapter\n#   from urllib3 import PoolManager\n#   class CtxAdapter(HTTPAdapter):\n#       def init_poolmanager(self, *a, **kw):\n#           kw['ssl_context'] = secure_context()\n#           super().init_poolmanager(*a, **kw)\n#   session.mount('https://', CtxAdapter())"
             },
             {
               "kind": "callout",
@@ -426,13 +451,13 @@
             },
             {
               "kind": "para",
-              "text": "The practical pattern is: catch the exception server-side, log full detail to a restricted log file, and return one generic response to the client. Integrity validation hashes the log file (SHA-256) so an attacker who edits the log cannot hide tracks. Acme Corp's review found stack traces shipped in error responses — information disclosure that maps to this subtopic, not to input validation."
+              "text": "The practical pattern is: catch the exception server-side, log full detail to a restricted log file, and return one generic response to the client. Integrity validation anchors log integrity OFF-HOST (protected reference digest/HMAC, hash chaining, or append-only storage copied promptly) so an attacker who edits the local log cannot simply recompute the hash. Acme Corp's review found stack traces shipped in error responses — information disclosure that maps to this subtopic, not to input validation."
             },
             {
               "kind": "code",
               "lang": "python",
               "caption": "Generic client errors, trusted-system logging, hash-validated integrity",
-              "code": "import hashlib\nimport logging\n\nLOG_PATH = \"/var/log/automation/security.log\"\nlogging.basicConfig(filename=LOG_PATH, level=logging.INFO)\n\ndef audit(event, actor, decision):\n    # log SUCCESS + FAILURE of security events on the trusted system\n    logging.info(\"%s|%s|%s\", event, actor, decision)\n\ndef verify_log_integrity(path=LOG_PATH):\n    # cryptographic hash validates log integrity (tamper-evidence)\n    with open(path, \"rb\") as fh:\n        return hashlib.sha256(fh.read()).hexdigest()\n\ndef client_error():\n    # never ship stack traces to clients — generic message only\n    logging.exception(\"request failed\")     # full detail -> log (trusted system)\n    return {\"error\": \"request failed\"}, 500"
+              "code": "import hashlib\nimport logging\n\nLOG_PATH = \"./logs/security.log\"\nlogging.basicConfig(filename=LOG_PATH, level=logging.INFO)\n\ndef audit(event, actor, decision):\n    # log SUCCESS + FAILURE of security events on the trusted system\n    logging.info(\"%s|%s|%s\", event, actor, decision)\n\ndef verify_log_integrity(path=LOG_PATH):\n    # cryptographic hash validates log integrity (tamper-evidence)\n    with open(path, \"rb\") as fh:\n        return hashlib.sha256(fh.read()).hexdigest()\n\ndef client_error():\n    # never ship stack traces to clients — generic message only\n    logging.exception(\"request failed\")     # full detail -> log (trusted system)\n    return {\"error\": \"request failed\"}, 500"
             },
             {
               "kind": "callout",
@@ -471,8 +496,8 @@
         "title": "Harden Acme's login endpoint",
         "task": "Acme Corp's security review flagged the login endpoint: it returns \"invalid username\" or \"invalid password\" (revealing which field failed), usernames reach the database unvalidated, and passwords are stored with unsalted MD5. Implement a hardened login module: validate usernames with an allowlist pattern, store passwords as salted one-way hashes, return one generic message for every failure, and log each auth event on the trusted system.",
         "lang": "python",
-        "solution": "import hashlib, hmac, os, re, logging\n\nlogging.basicConfig(filename=\"/var/log/automation/auth_audit.log\", level=logging.INFO)\nUSERS = {}  # provisioned by the identity service; hashes only, never plaintext\n\ndef validate_username(username):\n    # 5.1.a: validate on the trusted system; allowlist pattern; reject on failure\n    return bool(re.fullmatch(r\"[a-z0-9_]{3,32}\", username))\n\ndef store_password(password):\n    # 5.1.b: salted one-way hash (PBKDF2-HMAC-SHA256) — never MD5\n    salt = os.urandom(16)\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, 200_000)\n    return f\"pbkdf2_sha256${salt.hex()}${digest.hex()}\"\n\ndef login(username, password):\n    # credentials arrive via HTTPS POST body only (encrypted connection, 5.1.b/5.1.f)\n    if not validate_username(username):\n        logging.info(\"auth_failure: bad username shape\")\n        return \"Invalid username and/or password\"   # generic — no field disclosure\n    stored = USERS.get(username)\n    if stored is None:\n        logging.info(\"auth_failure: unknown user\")\n        return \"Invalid username and/or password\"\n    _, salt_hex, digest_hex = stored.split(\"$\")\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), bytes.fromhex(salt_hex), 200_000)\n    if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):\n        logging.info(\"auth_failure: bad password\")\n        return \"Invalid username and/or password\"\n    logging.info(\"auth_success: %s\", username)\n    return {\"token\": os.urandom(16).hex()}          # session token on success\n\nif __name__ == \"__main__\":\n    USERS[\"netops\"] = store_password(\"Correct-Horse-Battery-9\")  # provisioned account\n    print(login(\"attacker;rm\", \"x\"))                 # -> generic rejection message\n    print(login(\"netops\", \"wrong\"))                  # -> generic rejection message\n    print(login(\"netops\", \"Correct-Horse-Battery-9\"))  # -> session token dict",
-        "verification": "python3 auth.py prints the identical generic message 'Invalid username and/or password' for both the malformed username and the wrong password (no field disclosure), then a session dict on success; /var/log/automation/auth_audit.log records all three events; grep -iE 'md5|sha1' auth.py returns nothing; stored hashes are pbkdf2_sha256$<salt>$<digest>, not bare MD5."
+        "solution": "import hashlib, hmac, os, re, logging\n\nlogging.basicConfig(filename=\"./logs/auth_audit.log\", level=logging.INFO)\nUSERS = {}  # provisioned by the identity service; hashes only, never plaintext\n\ndef validate_username(username):\n    # 5.1.a: validate on the trusted system; allowlist pattern; reject on failure\n    return bool(re.fullmatch(r\"[a-z0-9_]{3,32}\", username))\n\ndef store_password(password):\n    # 5.1.b: salted one-way hash (PBKDF2-HMAC-SHA256) — never MD5\n    salt = os.urandom(16)\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, 600_000)\n    return f\"pbkdf2_sha256${salt.hex()}${digest.hex()}\"\n\ndef login(username, password):\n    # credentials arrive via HTTPS POST body only (encrypted connection, 5.1.b/5.1.f)\n    if not validate_username(username):\n        logging.info(\"auth_failure: bad username shape\")\n        return \"Invalid username and/or password\"   # generic — no field disclosure\n    stored = USERS.get(username)\n    if stored is None:\n        logging.info(\"auth_failure: unknown user\")\n        return \"Invalid username and/or password\"\n    _, salt_hex, digest_hex = stored.split(\"$\")\n    digest = hashlib.pbkdf2_hmac(\"sha256\", password.encode(), bytes.fromhex(salt_hex), 600_000)\n    if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):\n        logging.info(\"auth_failure: bad password\")\n        return \"Invalid username and/or password\"\n    logging.info(\"auth_success: %s\", username)\n    return {\"token\": os.urandom(16).hex()}          # session token on success\n\nif __name__ == \"__main__\":\n    USERS[\"netops\"] = store_password(\"Correct-Horse-Battery-9\")  # provisioned account\n    print(login(\"attacker;rm\", \"x\"))                 # -> generic rejection message\n    print(login(\"netops\", \"wrong\"))                  # -> generic rejection message\n    print(login(\"netops\", \"Correct-Horse-Battery-9\"))  # -> session token dict",
+        "verification": "python3 auth.py prints the identical generic message 'Invalid username and/or password' for both the malformed username and the wrong password (no field disclosure), then a session dict on success; /var/log/automation/auth_audit.log records all three events; grep -iE 'md5|sha1' auth.py matches ONLY comments (no md5/sha1 CALLS - check with grep -v '^\\s*#'); stored hashes are pbkdf2_sha256$<salt>$<digest>, not bare MD5."
       },
       "summary": "The six OWASP subtopics all converge on the same principles: enforce on a trusted system and fail securely. The exam tests mapping requirements and defects to subtopics (single-choice, match, matrix) and hands-on hardening (generic errors, salted hashes, TLS with no fallback)."
     },
@@ -480,12 +505,12 @@
       "id": "5.2",
       "num": "5.2",
       "title": "Create a CSR with OpenSSL and secure a web application",
-      "what": "A Certificate Signing Request (CSR) is a PEM-encoded block containing your public key and distinguished name (DN), submitted to a Certificate Authority (CA) to be signed into an X.509 certificate. Topic 5.2 tests the full workflow with OpenSSL: generate the private key and CSR together with the correct flags (-newkey, -keyout, -out, -subj, SAN via -addext), send the CSR to the provided CA, then install the returned certificate with its private key to secure a web application over TLS and verify the result.",
+      "what": "Mental model: the private key never leaves the server. You prove possession with a CSR (public key plus DN) that a CA signs into a certificate; clients then match the SAN (not CN), verify the chain, and the key/cert pair must match. Generate, inspect, sign, install, verify — in that order.\n\nA Certificate Signing Request (CSR) is a PEM-encoded block containing your public key and distinguished name (DN), submitted to a Certificate Authority (CA) to be signed into an X.509 certificate. Topic 5.2 tests the full workflow with OpenSSL: generate the private key and CSR together with the correct flags (-newkey, -keyout, -out, -subj, SAN via -addext), send the CSR to the provided CA, then install the returned certificate with its private key to secure a web application over TLS and verify the result.",
       "why": "Module 1 items are single-choice (which OpenSSL command generates a key and CSR together; what the Common Name specifies), multiple-answer (CSR/certificate facts), and drag-and-drop ordering (generate, send to CA, install). Module 2 tasks are hands-on CSR generation and TLS installation of a web app.",
       "concepts": [
         {
           "term": "CSR (PKCS#10)",
-          "detail": "A PEM block starting with -----BEGIN CERTIFICATE REQUEST----- containing the public key and a distinguished name. It never contains the private key. CN is required; O/OU/C are optional; SAN is added via -addext."
+          "detail": "A PEM block starting with -----BEGIN CERTIFICATE REQUEST----- containing the public key and a distinguished name. It never contains the private key. the exam's provided CA requires CN in the DN; O/OU/C are optional; SAN is added via -addext."
         },
         {
           "term": "Private key",
@@ -493,7 +518,7 @@
         },
         {
           "term": "Common Name (CN)",
-          "detail": "The DN field specifying the hostname/domain the certificate is issued for (e.g. automation.acme.example). It is required in a CSR, but modern clients ignore CN for hostname matching."
+          "detail": "The DN field specifying the hostname/domain the certificate is issued for (e.g. automation.acme.example). The exam CA requires it, but modern clients ignore CN for hostname matching."
         },
         {
           "term": "subjectAltName (SAN)",
@@ -510,12 +535,16 @@
         },
         {
           "term": "Installation",
-          "detail": "The signed certificate plus the private key are wired into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, gunicorn --cert/--key, or uwsgi --https."
+          "detail": "The signed certificate plus the private key are wired into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, gunicorn --certfile/--keyfile, or uwsgi --https."
         },
         {
           "term": "Verification",
-          "detail": "openssl req -text inspects the CSR; openssl x509 -text shows the issued certificate; openssl verify -CAfile checks the chain; comparing certificate and key moduli proves the key pair matches.",
+          "detail": "openssl req -text inspects the CSR; openssl x509 -text shows the issued certificate; openssl verify -CAfile checks the chain; comparing certificate and key moduli (RSA only) proves the key pair matches; for other key types compare public keys (openssl x509 -pubkey vs openssl pkey -pubout).",
           "tool": "openssl"
+        },
+        {
+          "term": "PKI in 60 seconds",
+          "detail": "A Certificate Authority signs a certificate binding a name to a public key. TLS: the client verifies the chain to a trusted CA and that the name matches a SAN. The private key never leaves the server; the CSR (public key + DN) is all the CA receives."
         }
       ],
       "install": [
@@ -602,7 +631,7 @@
             },
             {
               "kind": "para",
-              "text": "A CSR is signed by your private key, so the CA can verify you possess it when it later sees the certificate used in a handshake. That is why the private key must never leave the host and why the CSR is the only thing transmitted."
+              "text": "A CSR is signed by your private key, so the CA verifies possession from the CSR signature at submission time (the TLS handshake later proves possession to the client, not the CA). That is why the private key must never leave the host and why the CSR is the only thing transmitted."
             },
             {
               "kind": "callout",
@@ -628,7 +657,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Step 1: generate a 2048-bit RSA key + CSR with SAN in one command",
-              "code": "openssl req -newkey rsa:2048 -nodes \\\n  -keyout acme-web.key -out acme-web.csr \\\n  -subj \"/C=US/O=Acme Corp/CN=automation.acme.example\" \\\n  -addext \"subjectAltName=DNS:automation.acme.example,DNS:www.acme.example\"\n# -newkey rsa:2048  -> new 2048-bit RSA private key (2048+ is the exam minimum)\n# -keyout           -> private key path          -out -> CSR path\n# -subj             -> DN supplied non-interactively (CN is REQUIRED)\n# -addext           -> SAN extension (browsers require SAN, not CN, since 2017)"
+              "code": "openssl req -newkey rsa:2048 -nodes \\\n  -keyout acme-web.key -out acme-web.csr \\\n  -subj \"/C=US/O=Acme Corp/CN=automation.acme.example\" \\\n  -addext \"subjectAltName=DNS:automation.acme.example,DNS:www.acme.example\"\n# -newkey rsa:2048  -> new 2048-bit RSA private key (2048+ is the exam minimum)\n# -keyout           -> private key path          -out -> CSR path\n# -subj             -> DN supplied non-interactively (exam CA requires CN; clients match SAN, not CN)\n# -addext           -> SAN extension (browsers require SAN, not CN, since 2017)"
             }
           ]
         },
@@ -651,7 +680,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "TLS for gunicorn/uwsgi app servers, plus live-handshake check",
-              "code": "gunicorn 'acme_app:app' --bind 127.0.0.1:8000 \\\n  --cert /etc/nginx/tls/acme-web.crt --key /etc/nginx/tls/acme-web.key\n# uwsgi equivalent: --https 443,/etc/nginx/tls/acme-web.crt,/etc/nginx/tls/acme-web.key\n\nopenssl s_client -connect automation.acme.example:443 \\\n  -servername automation.acme.example </dev/null | head -n 20   # verify: issuer + SAN"
+              "code": "# App-server termination (choose ONE termination point — here gunicorn itself):\n# gunicorn's TLS flags are --certfile/--keyfile (there is no --cert flag):\ngunicorn 'acme_app:app' --bind 0.0.0.0:443 \\\n  --certfile /etc/nginx/tls/acme-web.crt --keyfile /etc/nginx/tls/acme-web.key\n# uwsgi equivalent: --https 443,/etc/nginx/tls/acme-web.crt,/etc/nginx/tls/acme-web.key\n# (When nginx terminates TLS instead, gunicorn binds plain HTTP on 127.0.0.1:8000\n#  behind proxy_pass — do not enable TLS in both places.)"
             },
             {
               "kind": "para",
@@ -724,7 +753,7 @@
                 "Distractor commands do different jobs: openssl verify checks certificates, openssl enc encrypts/decrypts, openssl dgst hashes.",
                 "The Common Name (CN) specifies the hostname/domain the certificate is issued for.",
                 "Workflow order is always: generate key + CSR -> send CSR to CA -> install certificate + key.",
-                "Multiple-answer CSR facts: CSR = public key + DN; CN required; private key never sent; CSR does NOT contain the private key."
+                "Multiple-answer CSR facts: CSR = public key + DN; CN per CA policy; private key never sent; CSR does NOT contain the private key."
               ]
             },
             {
@@ -764,6 +793,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "One command makes key+CSR: openssl req -newkey rsa:2048 -nodes -keyout  # -nodes deprecated since OpenSSL 3.0; current spelling is -noenc -out -subj (CN per the provided CA's policy) -addext SAN — the private key is never sent; SAN is what modern clients match.",
+                "Lab CAs must be created before signing; signing must carry ALL requested SANs (list them in the extfile or copy extensions), and nginx should serve the full chain.",
+                "Verify subject/SAN, chain (openssl verify), and key pairing (RSA modulus match, or generic public-key comparison for other key types).",
+                "Application TLS flags differ by server: gunicorn --certfile/--keyfile; pick ONE termination point (nginx or the app server), never both."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -782,7 +825,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "The canonical key + CSR generation command",
-              "code": "# Canonical exam command: private key + CSR generated together\nopenssl req -newkey rsa:2048 -nodes \\\n  -keyout netops.key -out netops.csr \\\n  -subj \"/C=US/O=Acme Corp/OU=Automation/CN=netops.acme.example\" \\\n  -addext \"subjectAltName=DNS:netops.acme.example\"\n# -newkey rsa:2048 -> new 2048-bit RSA key (exam minimum size)\n# -nodes          -> no passphrase (servers load the key unattended)\n# -keyout/-out    -> private key path / CSR path written together\n# -addext         -> SAN extension (browsers match SAN, not CN, since 2017)\n# The private key NEVER goes to the CA — only the CSR is sent\nls -l netops.key netops.csr    # both artifacts exist before submission"
+              "code": "# Canonical exam command: private key + CSR generated together\n# Existing-key variant (key already on the server): openssl req -new -key existing.key -out server.csr -subj \"...\" -addext \"subjectAltName=DNS:...\"\nopenssl req -newkey rsa:2048 -nodes \\\n  -keyout netops.key -out netops.csr \\\n  -subj \"/C=US/O=Acme Corp/OU=Automation/CN=netops.acme.example\" \\\n  -addext \"subjectAltName=DNS:netops.acme.example\"\n# -newkey rsa:2048 -> new 2048-bit RSA key (exam minimum size)\n# -nodes          -> no passphrase (servers load the key unattended)\n# -keyout/-out    -> private key path / CSR path written together\n# -addext         -> SAN extension (browsers match SAN, not CN, since 2017)\n# The private key NEVER goes to the CA — only the CSR is sent\nls -l netops.key netops.csr    # both artifacts exist before submission"
             },
             {
               "kind": "callout",
@@ -796,11 +839,11 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "A CSR is a PEM-encoded PKCS#10 block beginning with -----BEGIN CERTIFICATE REQUEST----- that carries exactly two things: your public key and a distinguished name (DN). The DN's fields are country (C), organization (O), organizational unit (OU), and Common Name (CN). The Common Name is REQUIRED in a CSR and specifies the hostname/domain the certificate is issued for — for example automation.acme.example. Inspect it with openssl req -text; never expect private key material inside a CSR."
+              "text": "A CSR is a PEM-encoded PKCS#10 block beginning with -----BEGIN CERTIFICATE REQUEST----- that carries your public key and distinguished name (plus a version, requested attributes such as SAN extensions, and a signature over the request) (DN). The DN's fields are country (C), organization (O), organizational unit (OU), and Common Name (CN). The Common Name is REQUIRED in a CSR and specifies the hostname/domain the certificate is issued for — for example automation.acme.example. Inspect it with openssl req -text; never expect private key material inside a CSR."
             },
             {
               "kind": "para",
-              "text": "Modern clients — browsers since 2017 — ignore CN for hostname matching and require subjectAltName (SAN) DNS entries instead, added at generation time with -addext \"subjectAltName=DNS:...\". A certificate whose hostname matches only CN produces browser warnings; that is the most-tested troubleshooting fact in this topic. CN remains required in the CSR and names the identity, while SAN carries what clients actually match."
+              "text": "Modern clients — browsers since 2017 — ignore CN for hostname matching and require subjectAltName (SAN) DNS entries instead, added at generation time with -addext \"subjectAltName=DNS:...\". A certificate whose hostname matches only CN produces browser warnings; that is the most-tested troubleshooting fact in this topic. CN follows the CA's policy (the exam CA requires it) and names the identity, while SAN carries what clients actually match."
             },
             {
               "kind": "code",
@@ -844,7 +887,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Installation wires the signed certificate AND the private key into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, or gunicorn --cert/--key and uwsgi --https for app servers. The private key must be protected — 0600 permissions, owned by root — while the certificate is public and can be distributed freely. Serve the full chain (leaf plus intermediates) or clients cannot build trust to the root."
+              "text": "Installation wires the signed certificate AND the private key into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, or gunicorn --certfile/--keyfile and uwsgi --https for app servers. The private key must be protected — 0600 permissions, owned by root — while the certificate is public and can be distributed freely. Serve the full chain (leaf plus intermediates) or clients cannot build trust to the root."
             },
             {
               "kind": "para",
@@ -892,16 +935,16 @@
         "title": "Issue and verify a TLS certificate for Acme's web app",
         "task": "Acme Corp's automation web app must serve TLS after the security review. A lab CA (lab-ca.crt/lab-ca.key) stands in for the exam's provided Certificate Authority. Generate a 2048-bit RSA private key and a CSR for automation.acme.example with the correct SAN, inspect the CSR, obtain the signed certificate from the CA, verify the chain and the key/cert pairing, and write the nginx TLS lines that install them.",
         "lang": "bash",
-        "solution": "# Step 1 — private key + CSR with SAN, one command (CN required)\nopenssl req -newkey rsa:2048 -nodes \\\n  -keyout acme-web.key -out acme-web.csr \\\n  -subj \"/C=US/O=Acme Corp/CN=automation.acme.example\" \\\n  -addext \"subjectAltName=DNS:automation.acme.example,DNS:www.acme.example\"\n\n# Step 2 — inspect the CSR: public key + DN only, no private key inside\nopenssl req -in acme-web.csr -noout -text | head -n 12\n\n# Step 3 — the CA signs the CSR (exam: submit to the provided CA; lab: local CA)\nopenssl x509 -req -in acme-web.csr -CA lab-ca.crt -CAkey lab-ca.key \\\n  -CAcreateserial -out acme-web.crt -days 365 -sha256 \\\n  -extfile <(printf \"subjectAltName=DNS:automation.acme.example\")\n\n# Step 4 — verify the issued certificate and that key and cert are a matching pair\nopenssl x509 -in acme-web.crt -noout -subject -ext subjectAltName\nopenssl verify -CAfile lab-ca.crt acme-web.crt        # -> acme-web.crt: OK\n[ \"$(openssl x509 -in acme-web.crt -noout -modulus | openssl sha256)\" = \\\n  \"$(openssl rsa  -in acme-web.key -noout -modulus | openssl sha256)\" ] && echo \"key/cert match\"\n\n# Step 5 — install cert + key in nginx (key: chmod 600, root-owned)\n# ssl_certificate     /etc/nginx/tls/acme-web.crt;\n# ssl_certificate_key /etc/nginx/tls/acme-web.key;",
+        "solution": "# Step 0 — create the lab CA (the exam's PROVIDED CA did this for you):\nopenssl req -x509 -newkey rsa:2048 -nodes -days 3650 \\\n  -keyout lab-ca.key -out lab-ca.crt -subj \"/CN=acme-lab-ca\"\n\n# Step 1 — private key + CSR with SAN, one command (exam CA requires CN in the DN; clients match SAN)\nopenssl req -newkey rsa:2048 -nodes \\\n  -keyout acme-web.key -out acme-web.csr \\\n  -subj \"/C=US/O=Acme Corp/CN=automation.acme.example\" \\\n  -addext \"subjectAltName=DNS:automation.acme.example,DNS:www.acme.example\"\n\n# Step 2 — inspect the CSR: public key + DN only, no private key inside\nopenssl req -in acme-web.csr -noout -text | head -n 12\n\n# Step 3 — the CA signs the CSR (exam: submit to the provided CA; lab: local CA)\nopenssl x509 -req -in acme-web.csr -CA lab-ca.crt -CAkey lab-ca.key \\\n  -CAcreateserial -out acme-web.crt -days 365 -sha256 \\\n  -extfile <(printf \"subjectAltName=DNS:automation.acme.example,DNS:www.acme.example\")  # BOTH SANs from the CSR\n\n# Step 4 — verify the issued certificate and that key and cert are a matching pair\nopenssl x509 -in acme-web.crt -noout -subject -ext subjectAltName\nopenssl verify -CAfile lab-ca.crt acme-web.crt        # -> acme-web.crt: OK\n[ \"$(openssl x509 -in acme-web.crt -noout -modulus | openssl sha256)\" = \\\n  \"$(openssl rsa  -in acme-web.key -noout -modulus | openssl sha256)\" ] && echo \"key/cert match\"\n\n# Step 5 — install cert + key in nginx (key: chmod 600, root-owned)\n# ssl_certificate     /etc/nginx/tls/acme-web.crt;\n# ssl_certificate_key /etc/nginx/tls/acme-web.key;\n# Generic (any key type) pairing check: compare public keys instead of RSA modulus:\n#   openssl x509 -in acme-web.crt -noout -pubkey  vs  openssl pkey -in acme-web.key -pubout",
         "verification": "openssl req -in acme-web.csr -noout -text shows a PEM CSR whose subject contains CN=automation.acme.example and a public key (no private key material); openssl verify -CAfile lab-ca.crt acme-web.crt prints 'acme-web.crt: OK'; the modulus hash comparison prints 'key/cert match'; acme-web.key is mode 0600 and the CSR (not the key) is what was sent to the CA."
       },
-      "summary": "openssl req -newkey generates the private key and CSR together; the CSR (public key + DN with required CN and SAN) goes to the CA, which returns a signed X.509 certificate. You install the certificate with the private key into the web app's TLS configuration and verify the chain, hostname SAN, and key/cert pairing."
+      "summary": "openssl req -newkey generates the private key and CSR together; the CSR (public key + DN with CN (per CA policy) and SAN) goes to the CA, which returns a signed X.509 certificate. You install the certificate with the private key into the web app's TLS configuration and verify the chain, hostname SAN, and key/cert pairing."
     },
     {
       "id": "5.3",
       "num": "5.3",
       "title": "Use OAuth2+ to obtain an authentication token",
-      "what": "OAuth2+ (OAuth 2.0) is an authorization framework in which a client obtains a short-lived access token from an authorization server and presents that token to a resource server in the Authorization: Bearer header. Topic 5.3 tests the three roles (client, authorization server, resource server), the grant types (client credentials, authorization code, refresh token), token anatomy (access vs refresh token, scope, expiry), and real flows including refresh-on-401.",
+      "what": "Mental model: three roles, two destinations. The client authenticates only to the authorization server and receives a short-lived scoped access token; that token — never the secret, never a refresh token — is presented to resource servers. Client-credentials machines re-request a fresh token on expiry; refresh tokens belong to authorization-code flows.\n\nOAuth2+ (OAuth 2.0) is an authorization framework in which a client obtains a short-lived access token from an authorization server and presents that token to a resource server in the Authorization: Bearer header. Topic 5.3 tests the three roles (client, authorization server, resource server), the grant types (client credentials, authorization code, refresh token), token anatomy (access vs refresh token, scope, expiry), and real flows including refresh-on-401.",
       "why": "Module 1 items are single-choice (what the client presents to the resource server; what authenticates the client to the authorization server) and multiple-answer (token facts). Module 2 tasks are hands-on wiring of client-credentials flows in requests-based Python.",
       "concepts": [
         {
@@ -1026,14 +1069,14 @@
               "items": [
                 "Client credentials grant — machine-to-machine. The automation client POSTs its client_id, client_secret, and the minimum scope it needs; it receives an access token. This is the grant Acme uses and the one Module 2 tasks build.",
                 "Authorization code grant — a human authorizes the application; the identity provider returns a code that the client exchanges at the token endpoint for an access token (usually with a refresh token).",
-                "Refresh token grant — exchanges a long-lived refresh_token for a new access token when the old one expires, avoiding re-entering client secrets repeatedly."
+                "Refresh token grant — exchanges a long-lived refresh_token (issued at the authorization server's discretion — in modern practice with authorization-code flows) for a new access token. NOTE: a client-credentials response SHOULD NOT include a refresh token (RFC 6749 §4.4.3) — machine clients simply re-request a new access token with their client credentials."
               ]
             },
             {
               "kind": "code",
               "lang": "bash",
               "caption": "Token request to the authorization server (client credentials grant)",
-              "code": "curl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=acme-automation \\\n  -d client_secret=\"$ACME_CLIENT_SECRET\" \\\n  -d scope=read:inventory\n# -> {\"access_token\":\"AT-9f3a1c7e2b\",\"token_type\":\"Bearer\",\n#     \"expires_in\":3600,\"scope\":\"read:inventory\"}\n# Request the MINIMUM scope needed — over-granting widens the blast radius of a stolen token."
+              "code": "curl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=acme-automation \\\n  -d client_secret=\"$ACME_CLIENT_SECRET\" \\\n  -d scope=read:inventory\n# -> {\"access_token\":\"AT-9f3a1c7e2b\",\"token_type\":\"Bearer\",\n#     \"expires_in\":3600,\"scope\":\"read:inventory\"}\n# Request the MINIMUM scope needed — over-granting widens the blast radius of a stolen token.\n\n# Many authorization servers instead require HTTP Basic client authentication\n# at the token endpoint (the AS dictates; RFC 6749 permits both forms):\n#   curl -s -u \"$CLIENT_ID:$CLIENT_SECRET\" https://auth.../oauth2/token \\\n#     -d grant_type=client_credentials -d scope=read:inventory"
             },
             {
               "kind": "para",
@@ -1052,7 +1095,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "OAuth2+ client-credentials client with refresh-on-401",
-              "code": "import time\nimport requests\n\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"       # authorization server\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"   # resource server\n\nclass OAuth2Client:\n    def __init__(self, client_id, client_secret, scope=\"read:inventory\"):\n        self.client_id = client_id\n        self.client_secret = client_secret   # injected from the secret store (topic 5.4)\n        self.scope = scope                   # minimum scope — no over-granting\n        self._token = None\n        self._expires_at = 0.0\n\n    def fetch_token(self):\n        resp = requests.post(AUTH_URL, data={\n            \"grant_type\": \"client_credentials\",\n            \"client_id\": self.client_id,\n            \"client_secret\": self.client_secret,\n            \"scope\": self.scope,\n        }, timeout=10)\n        resp.raise_for_status()               # invalid_client / unauthorized_client fail here\n        payload = resp.json()\n        self._token = payload[\"access_token\"]             # short-lived bearer token\n        self._expires_at = time.time() + payload[\"expires_in\"]\n        return payload\n\n    def call_resource(self, path=\"/devices\"):\n        if self._token is None or time.time() >= self._expires_at:\n            self.fetch_token()                 # proactive refresh before expiry\n        headers = {\"Authorization\": f\"Bearer {self._token}\"}\n        resp = requests.get(f\"{RESOURCE_URL}{path}\", headers=headers, timeout=10)\n        if resp.status_code == 401:            # reactive refresh: resource server saw expiry\n            self.fetch_token()\n            headers = {\"Authorization\": f\"Bearer {self._token}\"}\n            resp = requests.get(f\"{RESOURCE_URL}{path}\", headers=headers, timeout=10)\n        resp.raise_for_status()\n        return resp.json()"
+              "code": "import time\nimport requests\n\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"       # authorization server\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"   # resource server\n\nclass OAuth2Client:\n    def __init__(self, client_id, client_secret, scope=\"read:inventory\"):\n        self.client_id = client_id\n        self.client_secret = client_secret   # injected from the secret store (topic 5.4)\n        self.scope = scope                   # minimum scope — no over-granting\n        self._token = None\n        self._expires_at = 0.0\n\n    def fetch_token(self):\n        resp = requests.post(AUTH_URL, data={\n            \"grant_type\": \"client_credentials\",\n            \"client_id\": self.client_id,\n            \"client_secret\": self.client_secret,\n            \"scope\": self.scope,\n        }, timeout=10)\n        resp.raise_for_status()               # invalid_client / unauthorized_client fail here\n        payload = resp.json()\n        self._token = payload[\"access_token\"]             # short-lived bearer token\n        self._expires_at = time.time() + payload.get(\"expires_in\", 3600)\n        return payload\n\n    def call_resource(self, path=\"/devices\"):\n        if self._token is None or time.time() >= self._expires_at:\n            self.fetch_token()                 # proactive re-request before expiry (client-credentials: no refresh token exists)\n        headers = {\"Authorization\": f\"Bearer {self._token}\"}\n        resp = requests.get(f\"{RESOURCE_URL}{path}\", headers=headers, timeout=10)\n        if resp.status_code == 401:            # reactive refresh: resource server saw expiry\n            self.fetch_token()\n            headers = {\"Authorization\": f\"Bearer {self._token}\"}\n            resp = requests.get(f\"{RESOURCE_URL}{path}\", headers=headers, timeout=10)\n        resp.raise_for_status()\n        return resp.json()"
             },
             {
               "kind": "para",
@@ -1107,7 +1150,7 @@
             {
               "kind": "callout",
               "style": "warn",
-              "text": "The classic exam distractor: 'the client_secret is sent to the resource server as the access token' (D5-Q8 option D). It is wrong — the secret authenticates to the AUTHORIZATION server to obtain a token; the access token is what the RESOURCE server validates."
+              "text": "The classic exam distractor: 'the client_secret is sent to the resource server as the access token' (D5-Q8 option B). It is wrong — the secret authenticates to the AUTHORIZATION server to obtain a token; the access token is what the RESOURCE server validates."
             },
             {
               "kind": "table",
@@ -1144,7 +1187,7 @@
               "kind": "list",
               "items": [
                 "What goes where: client_id + client_secret -> authorization server's token endpoint; access token -> resource server's Authorization: Bearer header.",
-                "Access tokens are short-lived and scoped; the resource server validates token and scope; expired tokens are refreshed — all three appear together in correct multiple-answer options.",
+                "Access tokens are short-lived and scoped; the resource server validates token and scope; a new access token is obtained on expiry (re-request for client-credentials; refresh_token grant only where one was issued) — all three appear together in correct multiple-answer options.",
                 "Machine-to-machine integrations use the client credentials grant; no user is involved.",
                 "Refresh-on-401 is the standard reactive pattern: fetch a new token, retry once."
               ]
@@ -1186,6 +1229,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Three roles: client authenticates to the authorization server; the resource server only ever sees the access token (Authorization: Bearer).",
+                "Machine-to-machine uses client_credentials (HTTP Basic is the method authorization servers MUST support; body parameters are NOT RECOMMENDED — as the AS dictates) and should not receive a refresh token (RFC 6749 SHOULD NOT — deviation allowed for valid reason) — it re-requests a new access token on expiry.",
+                "Refresh-token grants apply where a refresh token was issued (modern practice: authorization-code flows) (plus PKCE/client auth at the code exchange); access tokens are short-lived, scoped, and presented never in URL query strings.",
+                "Cache until expiry with a safety margin, and on 401 re-request exactly once then retry once — no refresh loops."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -1198,13 +1255,13 @@
             },
             {
               "kind": "para",
-              "text": "The refresh token grant exchanges a long-lived refresh_token for a fresh access token when the previous one expires, avoiding repeated re-authentication with client secrets. All three grants POST to the same token endpoint with grant_type selecting the behavior; the exam's single-choice items ask which grant fits machine-to-machine integrations (client credentials) and which credentials authenticate the client at that endpoint (client_id + client_secret)."
+              "text": "The refresh token grant exchanges a long-lived refresh_token (authorization-code-issued only) for a fresh access token. Client-credentials machines never get a refresh token — they re-request access tokens instead. All three grants POST to the same token endpoint with grant_type selecting the behavior; the exam's single-choice items ask which grant fits machine-to-machine integrations (client credentials) and which credentials authenticate the client at that endpoint (client_id + client_secret)."
             },
             {
               "kind": "code",
               "lang": "bash",
               "caption": "The three grants posted to one token endpoint",
-              "code": "# Machine-to-machine — client credentials grant (Acme's automation client)\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=acme-automation -d client_secret=\"$ACME_CLIENT_SECRET\" \\\n  -d scope=read:inventory\n\n# Human-consented — exchange the authorization code for tokens\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=authorization_code -d code=\"$AUTH_CODE\" \\\n  -d client_id=acme-dashboard -d redirect_uri=https://dash.acme.example/callback\n\n# Renewal — refresh token grant when the access token expires\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=refresh_token -d refresh_token=\"$REFRESH_TOKEN\" \\\n  -d client_id=acme-automation -d scope=read:inventory"
+              "code": "# Machine-to-machine — client credentials grant (Acme's automation client)\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=acme-automation -d client_secret=\"$ACME_CLIENT_SECRET\" \\\n  -d scope=read:inventory\n\n# Human-consented — exchange the authorization code for tokens\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=authorization_code -d code=\"$AUTH_CODE\" \\\n  -d client_id=acme-dashboard -d redirect_uri=https://dash.acme.example/callback\n\n# Renewal — refresh token grant when the access token expires\ncurl -s https://auth.acme.example/oauth2/token \\\n  -d grant_type=refresh_token -d refresh_token=\"$REFRESH_TOKEN\" \\\n  -d client_id=acme-automation -d scope=read:inventory\n\n# Authorization-code exchange MUST authenticate the (confidential) client too:\n#   -d client_secret=\"$CLIENT_SECRET\"   (or the Basic form above)\n# ...and public clients send a PKCE code_verifier (RFC 7636)."
             },
             {
               "kind": "callout",
@@ -1276,7 +1333,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Cached token with proactive refresh and reactive refresh-on-401",
-              "code": "import os\nimport time\nimport requests\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"\nSECRET = os.environ[\"ACME_CLIENT_SECRET\"]      # injected from the secret store (5.4)\n_cache = {\"token\": None, \"expires_at\": 0.0}\n\ndef get_token():\n    resp = requests.post(AUTH_URL, data={\n        \"grant_type\": \"client_credentials\", \"client_id\": \"acme-automation\",\n        \"client_secret\": SECRET, \"scope\": \"read:inventory\"}, timeout=10)\n    resp.raise_for_status()\n    payload = resp.json()\n    _cache[\"token\"] = payload[\"access_token\"]\n    _cache[\"expires_at\"] = time.time() + payload[\"expires_in\"]\n    return _cache[\"token\"]\n\ndef call(path=\"/devices\"):\n    if _cache[\"token\"] is None or time.time() >= _cache[\"expires_at\"]:\n        get_token()                            # proactive refresh before expiry\n    headers = {\"Authorization\": f\"Bearer {_cache['token']}\"}\n    resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)\n    if resp.status_code == 401:                # reactive refresh: retry exactly once\n        get_token()\n        headers = {\"Authorization\": f\"Bearer {_cache['token']}\"}\n        resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)\n    resp.raise_for_status()\n    return resp.json()"
+              "code": "import os\nimport time\nimport requests\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"\nSECRET = os.environ[\"ACME_CLIENT_SECRET\"]      # injected from the secret store (5.4)\n_cache = {\"token\": None, \"expires_at\": 0.0}\n\ndef get_token():\n    resp = requests.post(AUTH_URL, data={\n        \"grant_type\": \"client_credentials\", \"client_id\": \"acme-automation\",\n        \"client_secret\": SECRET, \"scope\": \"read:inventory\"}, timeout=10)\n    resp.raise_for_status()\n    payload = resp.json()\n    _cache[\"token\"] = payload[\"access_token\"]\n    _cache[\"expires_at\"] = time.time() + payload.get(\"expires_in\", 3600)\n    return _cache[\"token\"]\n\ndef call(path=\"/devices\"):\n    if _cache[\"token\"] is None or time.time() >= _cache[\"expires_at\"]:\n        get_token()                            # proactive re-request before expiry (client-credentials: no refresh token exists)\n    headers = {\"Authorization\": f\"Bearer {_cache['token']}\"}\n    resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)\n    if resp.status_code == 401:                # reactive re-request: retry exactly once\n        get_token()\n        headers = {\"Authorization\": f\"Bearer {_cache['token']}\"}\n        resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)\n    resp.raise_for_status()\n    return resp.json()"
             },
             {
               "kind": "callout",
@@ -1290,7 +1347,7 @@
         "title": "Wire Acme's automation client to OAuth2+",
         "task": "Acme Corp's automation client must call its inventory API, which is protected by OAuth2+. Implement a client-credentials client: obtain a token from the authorization server (client_id + client_secret injected from the secret store), present it as an Authorization: Bearer header to the resource server, and refresh the token exactly once when the resource server answers 401. Request only the read:inventory scope.",
         "lang": "python",
-        "solution": "import os, time\nimport requests\n\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"        # authorization server\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"    # resource server\n\nclass OAuth2Client:\n    def __init__(self, client_id, client_secret, scope=\"read:inventory\"):\n        self.client_id = client_id\n        self.client_secret = client_secret   # injected from the secret store (topic 5.4)\n        self.scope = scope                   # minimum scope — no over-granting\n        self._token, self._expires_at = None, 0.0\n    def fetch_token(self):\n        resp = requests.post(AUTH_URL, data={\n            \"grant_type\": \"client_credentials\",\n            \"client_id\": self.client_id,\n            \"client_secret\": self.client_secret,\n            \"scope\": self.scope,\n        }, timeout=10)\n        resp.raise_for_status()\n        payload = resp.json()\n        self._token = payload[\"access_token\"]\n        self._expires_at = time.time() + payload[\"expires_in\"]\n        return payload\n    def call_resource(self):\n        if self._token is None or time.time() >= self._expires_at:\n            self.fetch_token()                       # proactive refresh before expiry\n        headers = {\"Authorization\": f\"Bearer {self._token}\"}\n        resp = requests.get(RESOURCE_URL + \"/devices\", headers=headers, timeout=10)\n        if resp.status_code == 401:                  # token expired server-side\n            self.fetch_token()                       # refresh exactly once, then retry\n            headers = {\"Authorization\": f\"Bearer {self._token}\"}\n            resp = requests.get(RESOURCE_URL + \"/devices\", headers=headers, timeout=10)\n        resp.raise_for_status()\n        return resp.json()\n\nif __name__ == \"__main__\":\n    client = OAuth2Client(os.environ[\"ACME_CLIENT_ID\"], os.environ[\"ACME_CLIENT_SECRET\"])\n    print(client.fetch_token()[\"scope\"])            # -> read:inventory\n    print(client.call_resource())                   # Bearer header + refresh-on-401",
+        "solution": "import os, time\nimport requests\n\nAUTH_URL = \"https://auth.acme.example/oauth2/token\"        # authorization server\nRESOURCE_URL = \"https://api.acme.example/v1/inventory\"    # resource server\n\nclass OAuth2Client:\n    def __init__(self, client_id, client_secret, scope=\"read:inventory\"):\n        self.client_id = client_id\n        self.client_secret = client_secret   # injected from the secret store (topic 5.4)\n        self.scope = scope                   # minimum scope — no over-granting\n        self._token, self._expires_at = None, 0.0\n    def fetch_token(self):\n        resp = requests.post(AUTH_URL, data={\n            \"grant_type\": \"client_credentials\",\n            \"client_id\": self.client_id,\n            \"client_secret\": self.client_secret,\n            \"scope\": self.scope,\n        }, timeout=10)\n        resp.raise_for_status()\n        payload = resp.json()\n        self._token = payload[\"access_token\"]\n        self._expires_at = time.time() + payload.get(\"expires_in\", 3600)\n        return payload\n    def call_resource(self):\n        if self._token is None or time.time() >= self._expires_at:\n            self.fetch_token()                       # proactive re-request before expiry (client-credentials: no refresh token exists)\n        headers = {\"Authorization\": f\"Bearer {self._token}\"}\n        resp = requests.get(RESOURCE_URL + \"/devices\", headers=headers, timeout=10)\n        if resp.status_code == 401:                  # token expired server-side\n            self.fetch_token()                       # refresh exactly once, then retry\n            headers = {\"Authorization\": f\"Bearer {self._token}\"}\n            resp = requests.get(RESOURCE_URL + \"/devices\", headers=headers, timeout=10)\n        resp.raise_for_status()\n        return resp.json()\n\nif __name__ == \"__main__\":\n    client = OAuth2Client(os.environ[\"ACME_CLIENT_ID\"], os.environ[\"ACME_CLIENT_SECRET\"])\n    print(client.fetch_token()[\"scope\"])            # -> read:inventory\n    print(client.call_resource())                   # Bearer header + refresh-on-401",
         "verification": "The script prints 'read:inventory' from the token payload (scope requested and granted), then the resource-server JSON fetched with an Authorization: Bearer header; when the cached token is expired (expires_at forced into the past) exactly one refresh POST precedes the successful retry; no client_secret appears in any request sent to the resource server."
       },
       "summary": "OAuth2+ separates roles: the client authenticates to the authorization server with client_id + client_secret (client credentials grant for machine-to-machine), receives a short-lived scoped access token, and presents it to the resource server as Authorization: Bearer. Tokens are refreshed when expired — proactively before expiry or reactively on a 401."
@@ -1299,12 +1356,12 @@
       "id": "5.4",
       "num": "5.4",
       "title": "Use a secret management system to secure an application",
-      "what": "A secret management system — HashiCorp Vault, a cloud secret manager, or platform secret injection — stores credentials so applications read them at runtime instead of hardcoding them into source. Topic 5.4 tests secret-store patterns, runtime read versus hardcoding, rotation and revocation, scoping and least privilege, and the remediation workflow for a secret that has already leaked.",
+      "what": "Mental model: secrets live in a store and are read at runtime, so source code holds only paths, never values. When a secret leaks, the order is fixed: kill it at its issuer first, issue a fresh scoped one, refactor readers, purge history, then rotate on a cadence.\n\nA secret management system — HashiCorp Vault, a cloud secret manager, or platform secret injection — stores credentials so applications read them at runtime instead of hardcoding them into source. Topic 5.4 tests secret-store patterns, runtime read versus hardcoding, rotation and revocation, scoping and least privilege, and the remediation workflow for a secret that has already leaked.",
       "why": "Module 1 items are single-choice (how should an application obtain its secrets) and multiple-answer (which secret-management practices are correct). Module 2 tasks are hands-on refactoring of hardcoded tokens to runtime store reads and remediating committed secrets.",
       "concepts": [
         {
           "term": "Secret store",
-          "detail": "An encrypted, access-controlled, audited repository for credentials — Vault, cloud secret managers (AWS Secrets Manager, Azure Key Vault), Kubernetes Secrets, or orchestrator env injection. Secrets are never committed to source control.",
+          "detail": "An encrypted, access-controlled repository (audit logging is DISABLED by default — enable an audit device) for credentials — Vault, cloud secret managers (AWS Secrets Manager, Azure Key Vault), Kubernetes Secrets, or orchestrator env injection. Secrets are never committed to source control.",
           "tool": "Vault"
         },
         {
@@ -1340,6 +1397,10 @@
           "term": "Leaked-secret migration workflow",
           "detail": "The ordered remediation: revoke the leaked secret, issue a new one into the store, scope access to the consuming service, refactor code to a runtime read, purge git history, then schedule rotation.",
           "tool": "Vault"
+        },
+        {
+          "term": "Vault bootstrapping (the chicken-and-egg problem)",
+          "detail": "An app needs a first Vault credential to fetch secrets. AppRole (role_id + secret_id delivered by different channels) or platform-issued short-lived tokens solve it; a long-lived static VAULT_TOKEN in env is a bootstrap convenience with the same leak risk as any secret."
         }
       ],
       "install": [
@@ -1355,6 +1416,12 @@
               "title": "Verify",
               "code": "python3 -c \"import hvac; print(hvac.__version__)\"",
               "note": "import must succeed — the client used for runtime secret reads"
+            },
+            {
+              "title": "Start a dev Vault and enable the KV mount (lab only)",
+              "lang": "bash",
+              "code": "vault server -dev -dev-root-token-id=root-token   # DEV MODE: in-memory, unsealed, root token - never production\nvault secrets enable -path=acme kv-v2\nexport VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root-token",
+              "note": "Dev mode exists so every lab command runs; production Vault is initialized/unsealed via an operator process with real seal/HSM backing."
             }
           ]
         },
@@ -1390,7 +1457,7 @@
           "blocks": [
             {
               "kind": "para",
-              "text": "Secret management systems keep credentials encrypted at rest, gate access behind policies and authentication, and audit every read. The application never embeds a secret — it asks the store at runtime. In Acme Corp's scenario, a junior engineer hardcoded the API token in source \"to make it work fast\"; the lead rejected the change because once committed, the credential is public forever."
+              "text": "Secret management systems keep credentials encrypted at rest, gate access behind policies and authentication, and audit reads once an audit device is enabled (off by default). The application never embeds a secret — it asks the store at runtime. In Acme Corp's scenario, a junior engineer hardcoded the API token in source \"to make it work fast\"; the lead rejected the change because once committed, the credential is public forever."
             },
             {
               "kind": "table",
@@ -1403,8 +1470,8 @@
               "rows": [
                 [
                   "HashiCorp Vault (KV engine)",
-                  "API read: client.secrets.read('path') after authenticating to Vault",
-                  "Policies, versioning, rotation, dynamic secrets, full audit log"
+                  "API read: client.secrets.kv.v2.read_secret_version(path=..., mount_point=...) after authenticating to Vault",
+                  "Policies, versioning, rotation, dynamic secrets, audit log once an audit device is enabled (disabled by default)"
                 ],
                 [
                   "Cloud secret manager",
@@ -1448,7 +1515,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Vault CLI: revoke, re-issue, scope, purge history",
-              "code": "# 1) REVOKE the leaked secret first\nvault token revoke \"$LEAKED_SESSION_ID\"\n\n# 2) ISSUE a new secret into the store (fresh entropy, scoped path)\nvault kv put acme/data/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# 3) SCOPE access — least-privilege policy: the automation service may only READ this path\nprintf 'path \"acme/data/netops/api\" { capabilities = [\"read\"] }\n' > netops-api.hcl\nvault policy write netops-api netops-api.hcl\n\n# 4) PURGE git history — the committed blob survives file deletion\ngit filter-repo --replace-text <(printf '%s==>REDACTED\n' \"$LEAKED_TOKEN\")\n\n# 5) ROTATE on a cadence (cron/CI re-runs step 2) — or use dynamic secrets with short TTLs"
+              "code": "# 1) REVOKE the leaked secret first\n# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),\n# e.g. disable/rotate that API key there — revoking a Vault SESSION token does\n# NOT invalidate an application API token. (Use `vault token revoke` only when\n# the leaked secret IS a Vault token.)\n\n# 2) ISSUE a new secret into the store (fresh entropy, scoped path)\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# 3) SCOPE access — least-privilege policy: the automation service may only READ this path\nprintf 'path \"acme/data/netops/api\" { capabilities = [\"read\"] }\n' > netops-api.hcl\nvault policy write netops-api netops-api.hcl\n\n# 4) PURGE git history — the committed blob survives file deletion\ngit filter-repo --replace-text <(printf '%s==>REDACTED\n' \"$LEAKED_TOKEN\")\n\n# 5) ROTATE on a cadence (cron/CI re-runs step 2) — or use dynamic secrets with short TTLs"
             }
           ]
         },
@@ -1459,13 +1526,13 @@
               "kind": "code",
               "lang": "python",
               "caption": "Vault read at runtime — fail-secure, no silent defaults",
-              "code": "import os\nimport hvac\n\ndef get_api_token():\n    client = hvac.Client(\n        url=os.environ[\"VAULT_ADDR\"],      # injected at runtime by the orchestrator\n        token=os.environ[\"VAULT_TOKEN\"],   # the app's OWN Vault credential (env injection)\n    )\n    if not client.is_authenticated():\n        raise RuntimeError(\"Vault authentication failed\")   # fail-secure, never a default\n    return client.secrets.read(\"acme/data/netops/api\").data[\"token\"]\n\nAPI_TOKEN = get_api_token()                 # in memory only — never written to disk/source\nHEADERS = {\"Authorization\": f\"Bearer {API_TOKEN}\"}"
+              "code": "import os\nimport hvac\n\ndef get_api_token():\n    client = hvac.Client(\n        url=os.environ[\"VAULT_ADDR\"],      # injected at runtime by the orchestrator\n        token=os.environ[\"VAULT_TOKEN\"],   # the app's OWN Vault credential (env injection)\n    )\n    if not client.is_authenticated():\n        raise RuntimeError(\"Vault authentication failed\")   # fail-secure, never a default\n    return client.secrets.kv.v2.read_secret_version(mount_point=\"acme\", path=\"netops/api\")[\"data\"][\"data\"][\"token\"]\n\nAPI_TOKEN = get_api_token()                 # in memory only — never written to disk/source\nHEADERS = {\"Authorization\": f\"Bearer {API_TOKEN}\"}"
             },
             {
               "kind": "code",
               "lang": "yaml",
-              "caption": "Kubernetes: Secret stored encrypted in etcd, injected at runtime",
-              "code": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: acme-netops-api\ntype: Opaque\nstringData:\n  api_token: \"acme_live_9f3a1c7e2b\"   # encrypted at rest; access-scoped via RBAC\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: automation-client\nspec:\n  template:\n    spec:\n      containers:\n        - name: client\n          image: acme/automation:1.2\n          envFrom:\n            - secretRef:\n                name: acme-netops-api   # injected at runtime — value never committed"
+              "caption": "Kubernetes: Secret by reference (external-secrets), injected at runtime",
+              "code": "# Placeholder ONLY — never commit a real value. Kubernetes Secrets are base64\n# at rest by default (NOT encrypted; encryption at rest needs an encryption\n# provider config). Prefer an external-secrets operator / sealed secrets so\n# source control holds only a reference, never the value:\napiVersion: v1\nkind: Secret\nmetadata:\n  name: acme-netops-api\ntype: Opaque\nstringData:\n  api_token: \"REPLACE-VIA-EXTERNAL-SECRETS\"\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: automation-client\nspec:\n  template:\n    spec:\n      containers:\n        - name: client\n          image: acme/automation:1.2\n          envFrom:\n            - secretRef:\n                name: acme-netops-api   # injected at runtime — value never committed"
             },
             {
               "kind": "code",
@@ -1549,6 +1616,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Runtime reads only: hvac kv.v2.read_secret_version(mount_point, path)[data][data][token]; CLI writes use mount/path (no /data/), policies and raw HTTP use mount/data/path.",
+                "Least-privilege policies read exactly one path (never wildcards); AppRole (role_id + secret_id) bootstraps tokens whose lifetime you configure (secret_id_ttl/token_ttl; defaults can be long or unlimited) instead of a static VAULT_TOKEN.",
+                "Canonical leaked-secret order: revoke at the ISSUER first, issue fresh into a scoped path, refactor to runtime reads, purge git history, rotate on cadence.",
+                "Dynamic secrets (database engine with a created role) mint short-TTL credentials instead of rotating static ones; Kubernetes Secrets are base64-encoded objects stored unencrypted in etcd by default (encryption requires an encryption-provider config; external-secrets operators are what turn them into references)."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -1567,7 +1648,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "The three store patterns: Vault KV, cloud manager, orchestrator injection",
-              "code": "# HashiCorp Vault KV v2 — enable the engine, write, then read via API at runtime\nvault secrets enable -path=acme kv-v2\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# Cloud pattern — AWS Secrets Manager via the CLI:\naws secretsmanager create-secret --name acme/netops-api \\\n  --secret-string \"$(openssl rand -hex 24)\"\n\n# Orchestrator injection — Kubernetes Secret consumed by envFrom at runtime:\nkubectl create secret generic acme-netops-api --from-literal=api_token=\"$API_TOKEN\"\n# value is encrypted at rest and RBAC-scoped; source holds only the secret NAME"
+              "code": "# HashiCorp Vault KV v2 — enable the engine, write, then read via API at runtime\nvault secrets enable -path=acme kv-v2\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# Cloud pattern — AWS Secrets Manager via the CLI:\naws secretsmanager create-secret --name acme/netops-api \\\n  --secret-string \"$(openssl rand -hex 24)\"\n\n# Orchestrator injection — Kubernetes Secret consumed by envFrom at runtime:\nkubectl create secret generic acme-netops-api --from-literal=api_token=\"$API_TOKEN\"\n# value lives in the secret store (not source); source holds only the secret NAME"
             },
             {
               "kind": "callout",
@@ -1591,7 +1672,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Why hardcoding is permanent — and the correct runtime-read pattern",
-              "code": "# Demonstrate why hardcoding is permanent: git history keeps the blob forever\nprintf 'API_TOKEN = \"acme_live_9f3a1c7e2b\"\\n' > legacy_app.py\ngit add legacy_app.py && git commit -m \"wire up api token\"  # secret now in history\nrm legacy_app.py                                            # deleting the file does NOT help\ngit log --all -S \"acme_live_9f3a1c7e2b\" --oneline           # the commit is still there\n# the blob remains retrievable from history (git show) after the file is gone\n\n# CORRECT pattern: source references only the store path/name — value read at runtime\n#   API_TOKEN = os.environ[\"ACME_API_TOKEN\"]   # injected by the secret manager\n#   token = client.secrets.read(\"acme/data/netops/api\").data[\"token\"]  # Vault API"
+              "code": "# Demonstrate why hardcoding is permanent: git history keeps the blob forever\nprintf 'API_TOKEN = \"acme_live_9f3a1c7e2b\"\\n' > legacy_app.py\ngit add legacy_app.py && git commit -m \"wire up api token\"  # secret now in history\nrm legacy_app.py                                            # deleting the file does NOT help\ngit log --all -S \"acme_live_9f3a1c7e2b\" --oneline           # the commit is still there\n# the blob remains retrievable from history (git show) after the file is gone\n\n# CORRECT pattern: source references only the store path/name — value read at runtime\n#   API_TOKEN = os.environ[\"ACME_API_TOKEN\"]   # injected by the secret manager\n#   token = client.secrets.kv.v2.read_secret_version(mount_point=\"acme\", path=\"netops/api\")[\"data\"][\"data\"][\"token\"]  # Vault API"
             },
             {
               "kind": "callout",
@@ -1615,7 +1696,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Rotate, revoke, and mint dynamic secrets with Vault CLI",
-              "code": "# ROTATION: re-issue on the same path so future leaks have a bounded window\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# REVOCATION: invalidate a leaked secret IMMEDIATELY — revoke FIRST\nvault token revoke \"$LEAKED_SESSION_ID\"\n\n# DYNAMIC SECRETS: short-lived credentials minted on demand (database engine)\nvault secrets enable database\nvault write database/config/postgres plugin_name=postgres-database-rotation \\\n  connection_url=\"postgres://vault@db.acme.example/acme\" root_password=\"$ROOT_PW\"\nvault read database/creds/ro-user      # e.g. v2-k9x2... with a short TTL"
+              "code": "# ROTATION: re-issue on the same path so future leaks have a bounded window\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# REVOCATION of a leaked app token happens at its ISSUER first (see ordered steps).\n# Dynamic secrets: create the config AND a role before minting anything:\nvault secrets enable database\nvault write database/config/postgres \\\n  plugin_name=\"postgresql-database-plugin\" \\\n  allowed_roles=\"ro-user\" \\\n  connection_url=\"postgresql://{{username}}:{{password}}@db.acme.example:5432/acme?sslmode=require\" \\\n  username=\"$DB_ADMIN_USER\" password=\"$DB_ADMIN_PASSWORD\"\nvault write database/roles/ro-user \\\n  db_name=\"postgres\" creation_statements=\"CREATE ROLE \\\"{{name}}\\\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';\" \\\n  default_ttl=\"1h\" max_ttl=\"24h\"\nvault read database/creds/ro-user      # short-lived creds, auto-revoked at TTL"
             },
             {
               "kind": "callout",
@@ -1639,7 +1720,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Least-privilege policy bound to one AppRole",
-              "code": "# Least-privilege policy: the automation service may READ exactly one path\ncat > netops-api.hcl <<'EOF'\npath \"acme/data/netops/api\" {\n  capabilities = [\"read\"]\n}\nEOF\nvault policy write netops-api netops-api.hcl\n\n# Bind the policy to an AppRole — one role per service, scoped to its own paths\nvault write auth/approle/role/automation-service policies=netops-api secret_id_ttl=15m\n\n# WRONG: path \"acme/data/*\" { capabilities = [\"read\"] } — a wildcard lets ONE\n# compromised service reach EVERY credential (over-granted blast radius)"
+              "code": "# Least-privilege policy: the automation service may READ exactly one path\ncat > netops-api.hcl <<'EOF'\npath \"acme/data/netops/api\" {\n  capabilities = [\"read\"]\n}\nEOF\nvault policy write netops-api netops-api.hcl\n\n# Bind the policy to an AppRole — one role per service, scoped to its own paths\nvault write auth/approle/role/automation-service token_policies=netops-api secret_id_ttl=15m\n\n# WRONG: path \"acme/data/*\" { capabilities = [\"read\"] } — a wildcard lets ONE\n# compromised service reach EVERY credential (over-granted blast radius)\n\n# Enable AppRole first if absent: vault auth enable approle\n# The app then logs in with role_id + secret_id (auth/approle/login) to get a\n# short-lived token — the long-lived static VAULT_TOKEN env var is only a\n# bootstrap convenience, never the long-term credential."
             },
             {
               "kind": "callout",
@@ -1663,7 +1744,7 @@
               "kind": "code",
               "lang": "bash",
               "caption": "Ordered remediation: revoke, re-issue, verify dead, purge, rotate",
-              "code": "# Ordered remediation — revocation FIRST:\n# 1) Revoke: any stolen copy must stop working immediately\nvault token revoke \"$LEAKED_SESSION_ID\"\n# 2) Re-issue with fresh entropy into a scoped store path\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n# 3) Verify the old secret is dead (expect 401 from the API)\ncurl -s -o /dev/null -w \"%{http_code}\\n\" \\\n  https://api.acme.example/v1/inventory -H \"Authorization: Bearer $LEAKED_TOKEN\"\n# 4) Purge git history — the committed blob survives file deletion\ngit filter-repo --replace-text <(printf '%s==>REDACTED\\n' \"$LEAKED_TOKEN\")\n# 5) Schedule rotation so future leaks have a bounded exposure window"
+              "code": "# Ordered remediation — revocation FIRST:\n# 1) Revoke: any stolen copy must stop working immediately\n# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),\n# e.g. disable/rotate that API key there — revoking a Vault SESSION token does\n# NOT invalidate an application API token. (Use `vault token revoke` only when\n# the leaked secret IS a Vault token.)\n# 2) Re-issue with fresh entropy into a scoped store path\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n# 3) Verify the old secret is dead (expect 401 from the API)\ncurl -s -o /dev/null -w \"%{http_code}\\n\" \\\n  https://api.acme.example/v1/inventory -H \"Authorization: Bearer $LEAKED_TOKEN\"\n# 4) Purge git history — the committed blob survives file deletion\ngit filter-repo --replace-text <(printf '%s==>REDACTED\\n' \"$LEAKED_TOKEN\")\n# 5) Schedule rotation so future leaks have a bounded exposure window"
             },
             {
               "kind": "callout",
@@ -1677,7 +1758,7 @@
         "title": "Remediate Acme's leaked API token",
         "task": "Acme Corp discovers the automation client's API token was committed to Git and may have been cloned externally. Walk the full remediation with Vault CLI: revoke the leaked secret, issue a fresh one into the store, write a least-privilege policy for the automation service, purge the secret from git history, and set a rotation cadence. The refactored script reads the token from the store at runtime.",
         "lang": "bash",
-        "solution": "\n# Step 1 — REVOKE first: any stolen copy must stop working immediately\nvault token revoke \"$LEAKED_SESSION_ID\"\n\n# Step 2 — ISSUE a fresh secret into the store (fresh entropy, scoped path)\nvault kv put acme/data/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# Step 3 — SCOPE: least-privilege policy; the automation service may only READ this path\nprintf 'path \"acme/data/netops/api\" { capabilities = [\"read\"] }\n' > netops-api.hcl\nvault policy write netops-api netops-api.hcl\n\n# Step 4 — PURGE git history (the committed blob survives file deletion)\ngit filter-repo --replace-text <(printf '%s==>REDACTED\n' \"$LEAKED_TOKEN\")\n\n# Step 5 — REFACTOR the script: runtime read from the store; source holds only the path\npython3 - <<'PY'\nimport os, hvac\nclient = hvac.Client(url=os.environ[\"VAULT_ADDR\"], token=os.environ[\"VAULT_TOKEN\"])\nif not client.is_authenticated():\n    raise RuntimeError(\"Vault auth failed\")          # fail-secure\ntoken = client.secrets.read(\"acme/data/netops/api\").data[\"token\"]\nheaders = {\"Authorization\": f\"Bearer {token}\"}       # used in memory; never written out\nPY\n\n# Step 6 — ROTATE on a cadence so future leaks have a bounded exposure window\n# cron: nightly re-run of Step 2 (or switch to dynamic secrets with short TTLs)\n",
+        "solution": "# Canonical order (ONE order everywhere): 1 revoke-at-issuer -> 2 issue fresh -> 3 scope -> 4 refactor to runtime reads -> 5 purge history -> 6 rotate on cadence\n\n# Step 1 — REVOKE first: any stolen copy must stop working immediately\n# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),\n# e.g. disable/rotate that API key there — revoking a Vault SESSION token does\n# NOT invalidate an application API token. (Use `vault token revoke` only when\n# the leaked secret IS a Vault token.)\n\n# Step 2 — ISSUE a fresh secret into the store (fresh entropy, scoped path)\nvault kv put acme/netops/api token=\"acme_live_$(openssl rand -hex 24)\"\n\n# Step 3 — SCOPE: least-privilege policy; the automation service may only READ this path\nprintf 'path \"acme/data/netops/api\" { capabilities = [\"read\"] }\n' > netops-api.hcl\nvault policy write netops-api netops-api.hcl\n\n# Step 4 — REFACTOR the script (below, Step 5 code) then PURGE git history (the committed blob survives file deletion)\ngit filter-repo --replace-text <(printf '%s==>REDACTED\n' \"$LEAKED_TOKEN\")\n\n# Step 5 — REFACTOR the script: runtime read from the store; source holds only the path\npython3 - <<'PY'\nimport os, hvac\nclient = hvac.Client(url=os.environ[\"VAULT_ADDR\"], token=os.environ[\"VAULT_TOKEN\"])\nif not client.is_authenticated():\n    raise RuntimeError(\"Vault auth failed\")          # fail-secure\ntoken = client.secrets.kv.v2.read_secret_version(mount_point=\"acme\", path=\"netops/api\")[\"data\"][\"data\"][\"token\"]\nheaders = {\"Authorization\": f\"Bearer {token}\"}       # used in memory; never written out\nPY\n\n# Step 6 — ROTATE on a cadence so future leaks have a bounded exposure window\n# cron: nightly re-run of Step 2 (or switch to dynamic secrets with short TTLs)\n",
         "verification": "vault policy show netops-api lists only the acme/data/netops/api path with read capability; git log -S \"$LEAKED_TOKEN\" --all returns no commits after filter-repo; grep -r \"$LEAKED_TOKEN\" . returns nothing (no secret in source); the refactored script runs successfully with VAULT_ADDR/VAULT_TOKEN injected and prints no token value; revoking $LEAKED_SESSION_ID first makes the old token unusable."
       },
       "summary": "Secrets live in a secret management system — Vault, a cloud secret manager, or injected environment variables — and applications read them at runtime instead of hardcoding them. Access is scoped least-privilege, secrets rotate and are revoked on schedule, and a leaked secret is remediated revoke-first, then re-issue, refactor, purge history."
@@ -1686,7 +1767,7 @@
       "id": "5.5",
       "num": "5.5",
       "title": "Use tokens, headers, and secrets to secure a REST API",
-      "what": "Securing a REST API stacks four layers: tokens presented in headers (Authorization: Bearer or an API-key header), TLS for all authenticated traffic with no insecure fallback, secrets read from a secret store rather than hardcoded, and access controls that fail securely — deny by default — combined with input validation. Topic 5.5 tests exactly these layers and how requirements map to them.",
+      "what": "Mental model: secure a REST API in layers that fail closed — token in the Authorization header compared in constant time, TLS with no plaintext fallback, secrets injected from a store at startup (crash loudly if missing), and one central authorization check that denies on any error.\n\nSecuring a REST API stacks four layers: tokens presented in headers (Authorization: Bearer or an API-key header), TLS for all authenticated traffic with no insecure fallback, secrets read from a secret store rather than hardcoded, and access controls that fail securely — deny by default — combined with input validation. Topic 5.5 tests exactly these layers and how requirements map to them.",
       "why": "Module 1 items are single-choice (how the token is presented), multiple-answer (correct API-security practices), and matrix decision tables (requirement to practice). Module 2 tasks are hands-on endpoint hardening with FastAPI and security middleware.",
       "concepts": [
         {
@@ -1731,7 +1812,7 @@
           "steps": [
             {
               "title": "Install FastAPI and uvicorn (pip)",
-              "code": "python3 -m pip install --user fastapi uvicorn",
+              "code": "export ACME_API_TOKEN=\"$(openssl rand -hex 16)\"  # lab token; production injects from the secret store\npython3 -m pip install --user fastapi uvicorn",
               "note": "official PyPI packages fastapi and uvicorn; Pydantic (input validation) and fastapi.security ship inside fastapi. Alternative: python3 -m pip install \"fastapi[standard]\" which bundles uvicorn"
             },
             {
@@ -1741,7 +1822,7 @@
             },
             {
               "title": "Run the hardened API",
-              "code": "uvicorn main:app --port 8000",
+              "code": "uvicorn main:app --port 8000 --ssl-certfile /etc/nginx/tls/acme-web.crt --ssl-keyfile /etc/nginx/tls/acme-web.key  # TLS ON, or the tls_only middleware 403s every local request",
               "note": "start the module defining `app`; curl /api/v1/inventory without credentials to confirm 401"
             }
           ]
@@ -1802,7 +1883,7 @@
                 "Bearer scheme: Authorization: Bearer <access_token> — the OAuth2+ presentation (topic 5.3) and the exam's canonical answer.",
                 "API-key headers (X-API-Key and vendors' variants): still header-based, still TLS-only; acceptable for simple machine-to-machine keys.",
                 "Never in the URL: query-string tokens are captured by access logs, proxy logs, browser history, and referrer headers.",
-                "Never in the body as plain text: bodies are logged, cached, and replayed."
+                "Header presentation is the standard (RFC 6750 also defines a discouraged, tightly constrained form-body method; token-endpoint POST bodies over TLS are normal)."
               ]
             },
             {
@@ -1850,7 +1931,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "Hardened FastAPI endpoint: token, TLS, store-read secret, deny-by-default",
-              "code": "import os, secrets\nfrom fastapi import FastAPI, Depends, HTTPException, Request, status\nfrom fastapi.security import HTTPBearer, HTTPAuthorizationCredentials\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel, Field\n\napp = FastAPI(docs_url=None, redoc_url=None)   # hardened API: no public docs endpoints\nbearer = HTTPBearer(auto_error=False)          # we enforce fail-secure ourselves\n\n# Secrets read from the secret store at runtime — never hardcoded (topic 5.4)\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]       # injected by the secret manager\n\ndef authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):\n    try:\n        ok = creds is not None and secrets.compare_digest(creds.credentials, API_TOKEN)\n    except Exception:\n        ok = False                             # authz check ERRORED -> deny by default\n    if not ok:\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,\n                            detail=\"unauthorized\")   # generic message, fail-secure\n    return creds\n\nclass InventoryQuery(BaseModel):               # 5.1.a input validation on the trusted side\n    site: str = Field(pattern=r\"^[A-Za-z0-9_-]{1,64}$\")\n\nDEVICE_TABLE = {\"site-a\": [\"ios-xe-01\", \"csr-8000v-02\"], \"site-b\": [\"nexus-9300-01\"]}\n\ndef lookup_devices(site):\n    return DEVICE_TABLE.get(site, [])\n\n@app.middleware(\"http\")\nasync def tls_only(request: Request, call_next):\n    scheme = request.headers.get(\"x-forwarded-proto\") or request.url.scheme\n    if scheme != \"https\":                      # no insecure fallback — refuse plaintext\n        return JSONResponse({\"error\": \"TLS required\"}, status_code=403)\n    return await call_next(request)\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(q: InventoryQuery = Depends(),\n                    creds: HTTPAuthorizationCredentials = Depends(authorize)):\n    return {\"site\": q.site, \"devices\": lookup_devices(q.site)}  # validated input only here"
+              "code": "import os, secrets\nfrom fastapi import FastAPI, Depends, HTTPException, Path, Request, status\nfrom fastapi.security import HTTPBearer, HTTPAuthorizationCredentials\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel, Field\n\napp = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)   # hardened API: no public docs endpoints\nbearer = HTTPBearer(auto_error=False)          # we enforce fail-secure ourselves\n\n# Secrets read from the secret store at runtime — never hardcoded (topic 5.4)\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]       # injected by the secret manager\n\ndef authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):\n    try:\n        ok = creds is not None and secrets.compare_digest(creds.credentials.encode(), API_TOKEN.encode())\n    except Exception:\n        ok = False                             # authz check ERRORED -> deny by default\n    if not ok:\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,\n                            detail=\"unauthorized\")   # generic message, fail-secure\n    return creds\n\nclass InventoryQuery(BaseModel):               # 5.1.a input validation on the trusted side\n    site: str = Field(pattern=r\"^[A-Za-z0-9_-]{1,64}$\")\n\nDEVICE_TABLE = {\"site-a\": [\"ios-xe-01\", \"csr-8000v-02\"], \"site-b\": [\"nexus-9300-01\"]}\n\ndef lookup_devices(site):\n    return DEVICE_TABLE.get(site, [])\n\n@app.middleware(\"http\")\nasync def tls_only(request: Request, call_next):\n    scheme = request.url.scheme  # trust X-Forwarded-Proto ONLY when set by YOUR proxy (overwrite it at nginx); trusting a client-supplied header lets anyone spoof https\n    if scheme != \"https\":                      # no insecure fallback — refuse plaintext\n        return JSONResponse({\"error\": \"TLS required\"}, status_code=403)\n    return await call_next(request)\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(q: InventoryQuery = Depends(),\n                    creds: HTTPAuthorizationCredentials = Depends(authorize)):\n    return {\"site\": q.site, \"devices\": lookup_devices(q.site)}  # validated input only here"
             }
           ]
         },
@@ -1937,6 +2018,20 @@
               ]
             }
           ]
+        },
+        {
+          "heading": "Key takeaways",
+          "blocks": [
+            {
+              "kind": "list",
+              "items": [
+                "Four layers: Bearer/API-key header credential, TLS-only transport with no fallback, secrets from the store injected at startup (fail loudly if absent), and one fail-secure authorization dependency.",
+                "Compare secrets in constant time on encoded bytes (compare_digest) — raw non-ASCII strings raise TypeError.",
+                "Disable docs completely for hardened APIs: docs_url=None AND openapi_url=None (leaving openapi_url exposes /openapi.json).",
+                "Trust X-Forwarded-Proto only when your own proxy overwrites it (a client-supplied header is spoofable), validate input server-side with Pydantic/Path (Path(), not Query(), for path parameters), and keep errors generic with 401 for unauthenticated vs 403 for unauthorized."
+              ]
+            }
+          ]
         }
       ],
       "subtopics": [
@@ -1955,7 +2050,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "API-key header dependency with constant-time compare",
-              "code": "import os\nimport secrets\nfrom fastapi import Depends, FastAPI, HTTPException, status\nfrom fastapi.security import APIKeyHeader\n\napp = FastAPI(docs_url=None, redoc_url=None)\napi_key_scheme = APIKeyHeader(name=\"X-API-Key\", auto_error=False)\nAPI_KEY = os.environ[\"ACME_API_KEY\"]        # read from the secret store at runtime\n\ndef require_api_key(key: str | None = Depends(api_key_scheme)):\n    # header-based credential; constant-time compare; fail-secure -> 401 on miss\n    if key is None or not secrets.compare_digest(key, API_KEY):\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,\n                            detail=\"unauthorized\")\n    return key\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(key: str = Depends(require_api_key)):\n    # Bearer variant: Authorization: Bearer <token> — never a query string\n    return {\"site\": \"site-a\", \"devices\": [\"ios-xe-01\"]}"
+              "code": "import os\nimport secrets\nfrom fastapi import Depends, FastAPI, HTTPException, status\nfrom fastapi.security import APIKeyHeader\n\napp = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)\napi_key_scheme = APIKeyHeader(name=\"X-API-Key\", auto_error=False)\nAPI_KEY = os.environ[\"ACME_API_KEY\"]        # read from the secret store at runtime\n\ndef require_api_key(key: str | None = Depends(api_key_scheme)):\n    # header-based credential; constant-time compare; fail-secure -> 401 on miss\n    if key is None or not secrets.compare_digest(key, API_KEY):\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,\n                            detail=\"unauthorized\")\n    return key\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(key: str = Depends(require_api_key)):\n    # Bearer variant: Authorization: Bearer <token> — never a query string\n    return {\"site\": \"site-a\", \"devices\": [\"ios-xe-01\"]}"
             },
             {
               "kind": "callout",
@@ -2027,7 +2122,7 @@
               "kind": "code",
               "lang": "python",
               "caption": "One site-wide guard that denies on any error",
-              "code": "import os\nimport secrets\nfrom fastapi import Depends, FastAPI, HTTPException, Request, status\n\napp = FastAPI(docs_url=None, redoc_url=None)\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]   # injected at runtime from the store\n\ndef guard(request: Request):\n    # ONE site-wide authorization component for every route (OWASP 5.1.c pattern)\n    try:\n        header = request.headers.get(\"authorization\", \"\")\n        ok = header.startswith(\"Bearer \") and secrets.compare_digest(\n            header.removeprefix(\"Bearer \"), API_TOKEN)\n    except Exception:\n        ok = False                          # authz check ERRORED -> deny (fail-secure)\n    if not ok:\n        raise HTTPException(status.HTTP_401_UNAUTHORIZED, \"unauthorized\")\n    return True\n\n@app.get(\"/api/v1/devices\", dependencies=[Depends(guard)])\nasync def devices():\n    return {\"devices\": [\"csr-8000v-02\"]}    # route inherits the central check"
+              "code": "import os\nimport secrets\nfrom fastapi import Depends, FastAPI, HTTPException, Request, status\n\napp = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]   # injected at runtime from the store\n\ndef guard(request: Request):\n    # ONE site-wide authorization component for every route (OWASP 5.1.c pattern)\n    try:\n        header = request.headers.get(\"authorization\", \"\")\n        ok = header.startswith(\"Bearer \") and secrets.compare_digest(\n            header.removeprefix(\"Bearer \"), API_TOKEN)\n    except Exception:\n        ok = False                          # authz check ERRORED -> deny (fail-secure)\n    if not ok:\n        raise HTTPException(status.HTTP_401_UNAUTHORIZED, \"unauthorized\")\n    return True\n\n@app.get(\"/api/v1/devices\", dependencies=[Depends(guard)])\nasync def devices():\n    return {\"devices\": [\"csr-8000v-02\"]}    # route inherits the central check"
             },
             {
               "kind": "callout",
@@ -2045,13 +2140,13 @@
             },
             {
               "kind": "para",
-              "text": "Validation covers path parameters, query parameters, and JSON bodies uniformly. The handler only ever sees validated data, which shrinks the injection surface inside handlers to zero once the boundary validates strictly. Acme's review found a site parameter reaching the device lookup unvalidated — a 5.1.a violation mapped onto this API."
+              "text": "Validation covers path parameters, query parameters, and JSON bodies uniformly. The handler only ever sees validated data, which shrinks the surface but does not replace parameterized queries inside handlers once the boundary validates strictly. Acme's review found a site parameter reaching the device lookup unvalidated — a 5.1.a violation mapped onto this API."
             },
             {
               "kind": "code",
               "lang": "python",
               "caption": "Server-side validation rejecting malformed input at the boundary",
-              "code": "import re\nfrom fastapi import FastAPI, HTTPException, Query\n\napp = FastAPI(docs_url=None, redoc_url=None)\n\ndef validate_interface(name: str) -> str:\n    # trusted-side validation; every failure REJECTS (5.1.a applied to API payloads)\n    if not re.fullmatch(r\"[A-Za-z0-9_./-]{1,64}\", name):\n        raise HTTPException(status.HTTP_400_BAD_REQUEST, \"invalid interface name\")\n    return name\n\n@app.get(\"/api/v1/interfaces/{name}\")\nasync def show_interface(name: str = Query(min_length=1, max_length=64)):\n    name = validate_interface(name)   # malformed input -> 400, handler never runs\n    return {\"interface\": name, \"status\": \"up\"}"
+              "code": "import re\nfrom fastapi import FastAPI, HTTPException, Query\n\napp = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)\n\ndef validate_interface(name: str) -> str:\n    # trusted-side validation; every failure REJECTS (5.1.a applied to API payloads)\n    if not re.fullmatch(r\"[A-Za-z0-9_./-]{1,64}\", name):\n        raise HTTPException(status.HTTP_400_BAD_REQUEST, \"invalid interface name\")\n    return name\n\n@app.get(\"/api/v1/interfaces/{name}\")\nasync def show_interface(name: str = Path(min_length=1, max_length=64, pattern=r\"^[A-Za-z0-9_./-]{1,64}$\")):  # Path(), not Query(), for PATH params\n    name = validate_interface(name)   # malformed input -> 400, handler never runs\n    return {\"interface\": name, \"status\": \"up\"}"
             },
             {
               "kind": "callout",
@@ -2065,8 +2160,8 @@
         "title": "Secure Acme's inventory endpoint end-to-end",
         "task": "Acme Corp exposes an inventory REST API and must harden it after the security review: require a bearer token in the Authorization header (compared securely against a token read from the secret store at runtime), validate the site query parameter server-side, refuse any plaintext request (no insecure fallback), disable public docs, and deny access by default when the authorization check errors. Implement the FastAPI app and prove the negative paths.",
         "lang": "python",
-        "solution": "\nimport os, secrets\nfrom fastapi import FastAPI, Depends, HTTPException, Request, status\nfrom fastapi.security import HTTPBearer, HTTPAuthorizationCredentials\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel, Field\n\napp = FastAPI(docs_url=None, redoc_url=None)      # hardened: no public docs endpoints\nbearer = HTTPBearer(auto_error=False)              # enforce fail-secure ourselves\n\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]           # secret store injection at runtime\n\ndef authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):\n    try:\n        ok = creds is not None and secrets.compare_digest(creds.credentials, API_TOKEN)\n    except Exception:\n        ok = False                                 # authz error -> DENY by default\n    if not ok:\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=\"unauthorized\")\n    return creds\n\nclass InventoryQuery(BaseModel):                    # server-side input validation\n    site: str = Field(pattern=r\"^[A-Za-z0-9_-]{1,64}$\")\n\nDEVICE_TABLE = {\"site-a\": [\"ios-xe-01\", \"csr-8000v-02\"], \"site-b\": [\"nexus-9300-01\"]}\n\n@app.middleware(\"http\")\nasync def tls_only(request: Request, call_next):\n    scheme = request.headers.get(\"x-forwarded-proto\") or request.url.scheme\n    if scheme != \"https\":                          # no insecure fallback\n        return JSONResponse({\"error\": \"TLS required\"}, status_code=403)\n    return await call_next(request)\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(q: InventoryQuery = Depends(),\n                    creds: HTTPAuthorizationCredentials = Depends(authorize)):\n    return {\"site\": q.site, \"devices\": DEVICE_TABLE.get(q.site, [])}\n",
-        "verification": "curl without credentials returns 401 with generic detail 'unauthorized'; curl with '-H Authorization: Bearer $ACME_API_TOKEN' returns the devices JSON for a valid site; requests with X-Forwarded-Proto: http (or plain http://) get 403 'TLS required' — no insecure fallback; GET /docs returns 404 (docs disabled); malformed site input fails Pydantic validation (422); grep for the literal token value in source returns nothing (token comes from the secret store)."
+        "solution": "\nimport os, secrets\nfrom fastapi import FastAPI, Depends, HTTPException, Path, Request, status\nfrom fastapi.security import HTTPBearer, HTTPAuthorizationCredentials\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel, Field\n\napp = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # hardened: no public docs endpoints\nbearer = HTTPBearer(auto_error=False)              # enforce fail-secure ourselves\n\nAPI_TOKEN = os.environ[\"ACME_API_TOKEN\"]           # secret store injection at runtime\n\ndef authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):\n    try:\n        ok = creds is not None and secrets.compare_digest(creds.credentials.encode(), API_TOKEN.encode())\n    except Exception:\n        ok = False                                 # authz error -> DENY by default\n    if not ok:\n        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=\"unauthorized\")\n    return creds\n\nclass InventoryQuery(BaseModel):                    # server-side input validation\n    site: str = Field(pattern=r\"^[A-Za-z0-9_-]{1,64}$\")\n\nDEVICE_TABLE = {\"site-a\": [\"ios-xe-01\", \"csr-8000v-02\"], \"site-b\": [\"nexus-9300-01\"]}\n\n@app.middleware(\"http\")\nasync def tls_only(request: Request, call_next):\n    scheme = request.url.scheme  # trust X-Forwarded-Proto ONLY when set by YOUR proxy (overwrite it at nginx); trusting a client-supplied header lets anyone spoof https\n    if scheme != \"https\":                          # no insecure fallback\n        return JSONResponse({\"error\": \"TLS required\"}, status_code=403)\n    return await call_next(request)\n\n@app.get(\"/api/v1/inventory\")\nasync def inventory(q: InventoryQuery = Depends(),\n                    creds: HTTPAuthorizationCredentials = Depends(authorize)):\n    return {\"site\": q.site, \"devices\": DEVICE_TABLE.get(q.site, [])}\n",
+        "verification": "curl without credentials returns 401 with generic detail 'unauthorized'; curl with '-H Authorization: Bearer $ACME_API_TOKEN' returns the devices JSON for a valid site; requests with X-Forwarded-Proto: http (or plain http://) get 403 'TLS required' — no insecure fallback; GET /docs and GET /openapi.json return 404 (docs_url AND openapi_url disabled); malformed site input fails Pydantic validation (422); grep for the literal token value in source returns nothing (token comes from the secret store)."
       },
       "summary": "A secured REST API presents tokens in the Authorization header (Bearer or API-key headers), runs TLS-only with no insecure fallback, reads secrets from a store at runtime, and denies access by default when any access-control check errors. Together with server-side input validation and generic error messages, these four layers are exactly what the matrix items map."
     }

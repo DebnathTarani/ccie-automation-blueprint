@@ -8,19 +8,22 @@ Leverage OWASP secure coding practices, create a CSR with OpenSSL and secure a w
 
 ## Topic 5.1 — Leverage OWASP secure coding practices
 
+Mental model: the client side is untrusted and the server side is the only trusted system, so every input is validated on the server and every failure denies by default. The six OWASP subtopics are one checklist applied six ways: validate, authenticate with salted hashes, authorize centrally, use strong crypto correctly, log without leaking, and never fall back from TLS.
+
 The OWASP Secure Coding Practices checklist is the canonical baseline for secure code, and topic 5.1 tests applying its six lettered subtopics — 5.1.a input validation, 5.1.b authentication/password management, 5.1.c access control, 5.1.d cryptographic practices, 5.1.e error handling/logging, 5.1.f communication security — to scenario requirements. You must know what each subtopic mandates, recognize insecure patterns, and map requirements to the correct subtopic. The scenario is Acme Corp hardening its platform after a security review.
 
 *Why it matters:* Module 1 items are single-choice (which practice is violated), multiple-answer (which practices are correct), drag-and-drop matching (subtopic to requirement), and matrix tables (requirement to subtopic). Module 2 tasks are hands-on hardening of login endpoints and validation code.
 
 ### Key concepts
 
-- **OWASP Secure Coding Practices checklist** — The canonical, tool-agnostic security checklist whose sections map one-to-one onto the six v1.2 subtopics; the exam tests these requirements, not vendor advice. *(tool: OWASP)*
+- **OWASP Secure Coding Practices checklist** — The canonical, tool-agnostic security checklist whose sections include the six areas the v1.2 blueprint cuts out as 5.1.a–f (the checklist has additional sections beyond the exam subset); the exam tests these requirements, not vendor advice. *(tool: OWASP)*
 - **5.1.a Input validation** — Conduct all validation on a trusted system (server-side); every validation failure rejects the input; add controls if hazardous input must be allowed. This prevents injection and overflow attacks.
 - **5.1.b Authentication & password management** — Require auth for non-public resources on a trusted system via centralized controls; fail securely; salted one-way hashes (not MD5); credentials only via HTTP POST over an encrypted connection; MFA for high-value accounts; failures must not reveal which field was wrong.
 - **5.1.c Access control** — One site-wide authorization component for every route; access controls fail securely (error or missing check = deny); access restricted to authorized users only.
-- **5.1.d Cryptographic practices** — Crypto modules fail securely; strong algorithms (authenticated AES-GCM, SHA-256+ for integrity); validate certificates including hostname verification.
+- **5.1.d Cryptographic practices** — Crypto modules fail securely; approved algorithms from trusted implementations, protect secrets, fail securely (certificate domain-name validity sits under Communication security; AES-GCM preference is modern crypto-storage guidance, SHA-256+ for integrity).
 - **5.1.e Error handling & logging** — No stack-trace/debug info to clients; generic messages; security errors deny by default; log success+failure of security events on a trusted system; restrict log access; hash-validate log integrity.
 - **5.1.f Communication security** — Failed TLS must never fall back to insecure; TLS for all authenticated/sensitive content; a single standard TLS implementation configured appropriately.
+- **Trust boundary, hashing vs encryption (60-second primer)** — The client/network side is UNTRUSTED; only code/data on the server (trusted system) counts. Hashing is one-way (passwords: salted + slow hashes like Argon2id first choice, scrypt if unavailable, bcrypt legacy-only (work factor 10+), PBKDF2-HMAC-SHA256 at 600k where FIPS compliance is required). Encryption is reversible with a key (confidentiality); never encrypt passwords you could hash, and never hash data you must recover.
 
 ### Installation & setup — passlib + bcrypt
 
@@ -73,14 +76,14 @@ bandit -r acme_app/
 The OWASP Secure Coding Practices Quick Reference Guide is a numbered checklist of mandatory practices. Every Domain 5.1 item reduces to recognizing which subtopic a scenario requirement or defect belongs to, and what the checklist mandates there.
 **The six v1.2 subtopics and their core requirements**
 
-| Subtopic | What the checklist requires | What breaks without it |
-|---|---|---|
-| 5.1.a Input validation | Validate on a trusted system; reject on failure; add controls for hazardous input | Injection and overflow attacks succeed |
-| 5.1.b Authentication & password management | Require auth; centralized; fail securely; salted one-way hashes (not MD5); credentials via POST over TLS; MFA | Enumeration, brute-force, credential theft |
-| 5.1.c Access control | Single site-wide authz component; fail securely; restrict to authorized users | Privilege escalation, bypassed routes |
-| 5.1.d Cryptographic practices | Crypto fails securely; strong algorithms (AES-GCM, SHA-256+); validate certs incl. hostname | Downgrade attacks, forged certs |
-| 5.1.e Error handling & logging | No stack traces; generic messages; deny by default; log success+failure on a trusted system; restrict access; hash-validate integrity | Information disclosure, untraceable incidents |
-| 5.1.f Communication security | TLS always; no insecure fallback; single standard TLS implementation | Credential interception, session hijacking |
+| Subtopic | What the checklist requires | What breaks without it | Insecure pattern to reject |
+|---|---|---|---|
+| 5.1.a Input validation | Validate on a trusted system; reject on failure; add controls for hazardous input | Injection and overflow attacks succeed | Relying on client-side checks; concatenating user input into SQL or os.system() |
+| 5.1.b Authentication & password management | Require auth; centralized; fail securely; salted one-way hashes (not MD5); credentials via POST over TLS; MFA | Enumeration, brute-force, credential theft | Unsalted MD5/SHA-1 hashes; "Invalid username" vs "Invalid password" messages (account enumeration) |
+| 5.1.c Access control | Single site-wide authz component; fail securely; restrict to authorized users | Privilege escalation, bypassed routes | Per-route ad-hoc checks; allowing access when the authz service errors |
+| 5.1.d Cryptographic practices | Crypto fails securely; strong algorithms (AES-GCM, SHA-256+); validate certs incl. hostname | Downgrade attacks, forged certs | verify=False in requests; MD5/SHA-1 for integrity checks |
+| 5.1.e Error handling & logging | No stack traces; generic messages; deny by default; log success+failure on a trusted system; restrict access; hash-validate integrity | Information disclosure, untraceable incidents | Returning traceback.format_exc() in HTTP 500 responses |
+| 5.1.f Communication security | TLS always; no insecure fallback; single standard TLS implementation | Credential interception, session hijacking | Falling back to plaintext HTTP when the TLS handshake fails |
 In the exam scenario, Acme Corp's CTO email lists review findings — a login endpoint that reveals which credential field was wrong, an API falling back to HTTP when TLS fails, and a token committed to source. Each finding maps to exactly one subtopic, which is what the matrix item (D5-Q14 style) drills.
 > **Tip:** Learn the six subtopic names in order. Nearly every 5.1 item is a mapping exercise: a requirement or defect on one side, a subtopic on the other.
 
@@ -115,7 +118,7 @@ def lookup_site(site_name, cur):
     cur.execute("SELECT id FROM sites WHERE name = %s", (site_name,))
     return cur.fetchone()
 ```
-Exam angle: matrix rows like "reject malformed input" map to input validation, and "all validation failures should result in input rejection" is correct (D5-Q2 option A). Input concatenated into a command or query is always an input-validation violation.
+Exam angle: matrix rows like "reject malformed input" map to input validation, and "all validation failures should result in input rejection" is correct (D5-Q2 option D). Input concatenated into a command or query is always an input-validation violation.
 
 ### 5.1.b Authentication & password management: fail securely, salted hashes
 
@@ -137,12 +140,12 @@ def check_login(username, password):
 ```python
 import hashlib, hmac, os, logging
 
-logging.basicConfig(filename="/var/log/automation/auth_audit.log", level=logging.INFO)
+logging.basicConfig(filename="./logs/auth_audit.log", level=logging.INFO)
 
 def store_password(password):
-    # salted one-way hash: PBKDF2-HMAC-SHA256, 200k iterations — never MD5
+    # salted one-way hash: PBKDF2-HMAC-SHA256, 600k iterations (current OWASP guidance) — never MD5
     salt = os.urandom(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
     return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
 
 def check_login(username, password):
@@ -152,7 +155,7 @@ def check_login(username, password):
         logging.info("auth_failure: unknown user")
         return "Invalid username and/or password"   # generic — no field disclosure
     _, salt_hex, digest_hex = stored.split("$")
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 200_000)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 600_000)
     if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):
         logging.info("auth_failure: bad password")
         return "Invalid username and/or password"
@@ -191,16 +194,22 @@ def delete_site(site_id):
 
 ```python
 # INSECURE: verification disabled + weak hash for integrity
-requests.get(url, verify=False)              # accepts ANY cert (expired, forged, wrong host)
+import ssl, requests, hashlib
+try:
+    requests.get(url, verify=False, timeout=10)      # accepts ANY cert (expired, forged, wrong host)
+except Exception:
+    pass
 hashlib.md5(payload).hexdigest()             # MD5 integrity is trivially forgeable
 
-# SECURE: certificates validated incl. hostname; strong integrity hash
-import ssl, requests
+# SECURE: certificates validated incl. hostname; strong integrity hash.
+# NOTE: requests' verify= takes a BOOL or a CA-BUNDLE PATH — passing an
+# SSLContext object raises TypeError. Use verify=True / a bundle path, or a
+# custom HTTPAdapter backed by urllib3.PoolManager(ssl_context=ctx).
 ctx = ssl.create_default_context()            # modern TLS defaults, verification ON
 ctx.check_hostname = True                     # hostname verification is mandatory
 ctx.verify_mode = ssl.CERT_REQUIRED
 session = requests.Session()
-session.verify = ctx                          # rejects expired/untrusted/mismatched certs
+session.verify = "/etc/ssl/certs/ca-certificates.crt"  # CA bundle path (distro-dependent; True = certifi bundle)
 hashlib.sha256(payload).hexdigest()           # SHA-256+ for integrity
 ```
 Exam angle: match items pair "single authz component; fail securely; restrict to authorized users" with access control and "crypto fails securely; strong algorithms; validate certs" with cryptographic practices (D5-Q3). An authz check that returns success on error is the classic fail-secure violation.
@@ -227,7 +236,7 @@ def get_site(name):
 import logging
 from flask import Flask, jsonify
 
-logging.basicConfig(filename="/var/log/automation/audit.log", level=logging.INFO)
+logging.basicConfig(filename="./logs/audit.log", level=logging.INFO)
 app = Flask(__name__)
 
 @app.errorhandler(Exception)
@@ -241,8 +250,15 @@ def handle_error(exc):
 import requests
 
 def fetch(url):
-    resp = requests.get(url, verify="/etc/ssl/certs/ca-certificates.crt")
-    if resp.url.startswith("http://"):    # downgrade detected -> refuse, never accept
+    # allow_redirects=False: inspect the redirect ourselves so a downgrade to
+    # plaintext is refused BEFORE any plaintext request is followed.
+    resp = requests.get(url, verify="/etc/ssl/certs/ca-certificates.crt",
+                        allow_redirects=False, timeout=10)
+    if resp.is_redirect:
+        location = resp.headers.get("Location", "")
+        if not location.startswith("https://"):
+            raise RuntimeError("TLS downgrade in redirect; fallback forbidden")
+    elif resp.url.startswith("http://"):
         raise RuntimeError("TLS required; insecure fallback forbidden")
     return resp
 # nginx: the :80 vhost only 301-redirects to https; no plaintext service is ever served
@@ -283,11 +299,18 @@ Answer: 5.1.a, 5.1.b, 5.1.c, 5.1.f respectively — one column ticked per row; d
 
 </details>
 
+### Key takeaways
+
+- Validate on the trusted (server) system with allowlists and reject every failure; parameterized queries and argument lists only — never string-format SQL or shell commands with input.
+- Passwords are salted one-way hashes (PBKDF2 600k / bcrypt / Argon2 — never MD5 even salted, fast hashes stay brute-forceable), credentials travel over HTTPS POST, and failure messages stay generic (with a dummy hash on the unknown-user path to blunt timing enumeration).
+- One central authorization component that fails securely (deny by default on any error); crypto modules fail securely with cert validation including hostname — requests verify= takes a bool or CA path, never an SSLContext object.
+- Clients never see stack traces; log successes and failures on a trusted system, anchor log integrity off-host (hash/HMAC), and never fall back from failed TLS to plaintext.
+
 ### Subtopic breakdown
 
 #### 5.1.a — Input validation
 
-The checklist mandates conducting all data validation on a trusted system — the server side of your application — and making every validation failure result in rejection of the input. Client-side validation is user experience, not security: an attacker posts directly to your API and never executes the browser checks you wrote. Validation here is the primary defense against injection attacks (SQL, shell command, LDAP, path traversal) and buffer-overflow attacks. When a requirement demands accepting hazardous input, the checklist says add controls around it rather than abandon validation.
+The checklist mandates conducting all data validation on a trusted system — the server side of your application — and making every validation failure result in rejection of the input. Client-side validation is user experience, not security: an attacker posts directly to your API and never executes the browser checks you wrote. Validation complements the primary injection defenses (parameterized queries and strict allow-list mapping); it does not replace them (SQL, shell command, LDAP, path traversal) and buffer-overflow attacks. When a requirement demands accepting hazardous input, the checklist says add controls around it rather than abandon validation.
 In practice, enforce allowlists — enumerate what is legal instead of banning every illegal variant, which attackers always find. Shape-check identifiers such as hostnames, interface names, and usernames with strict full-match regexes, then pass arguments as structured lists instead of interpolated shell strings so there is no shell parser to exploit. Acme Corp's security review found usernames reaching the database unvalidated and a hostname interpolated into a shell command; both findings map to this subtopic.
 *Server-side allowlist validation with structured command arguments* (python)
 
@@ -295,7 +318,7 @@ In practice, enforce allowlists — enumerate what is legal instead of banning e
 import re
 import subprocess
 
-ALLOWED_HOST = re.compile(r"^[a-z0-9.-]{1,64}$")
+ALLOWED_HOST = re.compile(r"^(?!-)[a-z0-9.-]{1,64}$")  # leading "-" would be parsed as a ping OPTION
 
 def ping_host(host):
     # 5.1.a: validate on the TRUSTED system (server-side); reject on ANY failure
@@ -311,7 +334,7 @@ def ping_host(host):
 
 #### 5.1.b — Authentication and password management
 
-Authentication and password management require authentication for all non-public resources, enforced on a trusted system through centralized controls that fail securely. Passwords must be stored as salted one-way hashes with cryptographically strong algorithms — MD5 is explicitly forbidden because it is fast and unsalted, making brute-force trivial. Credentials travel only in an HTTP POST body over an encrypted connection, never in a URL query string. High-value accounts require multi-factor authentication, and failure responses must not indicate which part of the credentials was incorrect.
+Authentication and password management require authentication for all non-public resources, enforced on a trusted system through centralized controls that fail securely. Passwords must be stored as salted one-way hashes with cryptographically strong algorithms — MD5/SHA-1 are unsuitable because they are fast hashes — salting does not rescue a fast hash (the checklist requires strong salted one-way hashes and names no algorithm), making brute-force trivial. Credentials travel only in an HTTP POST body over an encrypted connection, never in a URL query string. High-value accounts require multi-factor authentication, and failure responses must not indicate which part of the credentials was incorrect.
 In code, a vetted hashing library like passlib with its bcrypt backend produces salted one-way hashes with the salt embedded in the stored string, so no separate salt column is needed. Every failure — unknown user or wrong password — returns one generic message ('Invalid username and/or password') so attackers cannot enumerate accounts, while each event is logged on the trusted system. The credential arrives via HTTPS POST; the check runs server-side against the centralized credential store.
 *Salted one-way hash (bcrypt) with one generic failure message* (python)
 
@@ -387,21 +410,29 @@ def secure_context():
     ctx.verify_mode = ssl.CERT_REQUIRED
     return ctx
 
-session_verify = secure_context()   # handed to requests via session.verify
+# requests cannot take an SSLContext as verify= (it expects bool or CA path).
+# For a custom context, mount an adapter:
+#   from requests.adapters import HTTPAdapter
+#   from urllib3 import PoolManager
+#   class CtxAdapter(HTTPAdapter):
+#       def init_poolmanager(self, *a, **kw):
+#           kw['ssl_context'] = secure_context()
+#           super().init_poolmanager(*a, **kw)
+#   session.mount('https://', CtxAdapter())
 ```
 > **Warning:** verify=False and MD5 are both violations: verification-disabled accepts any certificate, and MD5 integrity is forgeable. Correct options say 'validate certificates including hostname verification' and SHA-256 or better.
 
 #### 5.1.e — Error handling and logging
 
 Error handling and logging require that error handlers never display debugging or stack-trace information to clients — only generic messages — while security-control error handling denies access by default. Security events (success and failure) are logged on a trusted system, log access is restricted, and a cryptographic hash validates log integrity so tampering is detectable. Input-validation, authentication, and access-control failures are all logged.
-The practical pattern is: catch the exception server-side, log full detail to a restricted log file, and return one generic response to the client. Integrity validation hashes the log file (SHA-256) so an attacker who edits the log cannot hide tracks. Acme Corp's review found stack traces shipped in error responses — information disclosure that maps to this subtopic, not to input validation.
+The practical pattern is: catch the exception server-side, log full detail to a restricted log file, and return one generic response to the client. Integrity validation anchors log integrity OFF-HOST (protected reference digest/HMAC, hash chaining, or append-only storage copied promptly) so an attacker who edits the local log cannot simply recompute the hash. Acme Corp's review found stack traces shipped in error responses — information disclosure that maps to this subtopic, not to input validation.
 *Generic client errors, trusted-system logging, hash-validated integrity* (python)
 
 ```python
 import hashlib
 import logging
 
-LOG_PATH = "/var/log/automation/security.log"
+LOG_PATH = "./logs/security.log"
 logging.basicConfig(filename=LOG_PATH, level=logging.INFO)
 
 def audit(event, actor, decision):
@@ -449,7 +480,7 @@ def fetch_secure(url):
 ```python
 import hashlib, hmac, os, re, logging
 
-logging.basicConfig(filename="/var/log/automation/auth_audit.log", level=logging.INFO)
+logging.basicConfig(filename="./logs/auth_audit.log", level=logging.INFO)
 USERS = {}  # provisioned by the identity service; hashes only, never plaintext
 
 def validate_username(username):
@@ -459,7 +490,7 @@ def validate_username(username):
 def store_password(password):
     # 5.1.b: salted one-way hash (PBKDF2-HMAC-SHA256) — never MD5
     salt = os.urandom(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
     return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
 
 def login(username, password):
@@ -472,7 +503,7 @@ def login(username, password):
         logging.info("auth_failure: unknown user")
         return "Invalid username and/or password"
     _, salt_hex, digest_hex = stored.split("$")
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 200_000)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 600_000)
     if not hmac.compare_digest(bytes.fromhex(digest_hex), digest):
         logging.info("auth_failure: bad password")
         return "Invalid username and/or password"
@@ -486,37 +517,37 @@ if __name__ == "__main__":
     print(login("netops", "Correct-Horse-Battery-9"))  # -> session token dict
 ```
 
-*Verification:* python3 auth.py prints the identical generic message 'Invalid username and/or password' for both the malformed username and the wrong password (no field disclosure), then a session dict on success; /var/log/automation/auth_audit.log records all three events; grep -iE 'md5|sha1' auth.py returns nothing; stored hashes are pbkdf2_sha256$<salt>$<digest>, not bare MD5.
+*Verification:* python3 auth.py prints the identical generic message 'Invalid username and/or password' for both the malformed username and the wrong password (no field disclosure), then a session dict on success; /var/log/automation/auth_audit.log records all three events; grep -iE 'md5|sha1' auth.py matches ONLY comments (no md5/sha1 CALLS - check with grep -v '^\s*#'); stored hashes are pbkdf2_sha256$<salt>$<digest>, not bare MD5.
 
 ### Practice questions (scenario-driven)
 
 **D5-Q1.** *(Topic 5.1 · single-choice)* Which OWASP practice is violated when a login error reveals which credential field was wrong?
 
-- A. Input validation
-- B. Authentication & password management (auth failure responses should not indicate which part was incorrect)
+- A. Authentication & password management (auth failure responses should not indicate which part was incorrect)
+- B. Communication security
 - C. Access control
-- D. Communication security
+- D. Input validation
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Auth failure responses should not indicate which part of the authentication data was incorrect — revealing "invalid password" aids enumeration. This is an authentication/password-management violation.
+**A.** Auth failure responses should not indicate which part of the authentication data was incorrect — revealing "invalid password" aids enumeration. This is an authentication/password-management violation.
 </details>
 
 **D5-Q2.** *(Topic 5.1 · multiple-answer)* Which are correct OWASP secure-coding practices? (Select all that apply)
 
-- A. All validation failures should result in input rejection
-- B. Access controls should fail securely
-- C. Failed TLS connections should not fall back to an insecure connection
-- D. Error handlers should display stack-trace info for debugging
+- A. Access controls should fail securely
+- B. Failed TLS connections should not fall back to an insecure connection
+- C. Error handlers should display stack-trace info for debugging
+- D. All validation failures should result in input rejection
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Reject on validation failure, fail access controls securely, and never fall back from TLS to insecure. D is wrong — error handlers must NOT display debugging/stack-trace information.
+**A, B, D.** Reject on validation failure, fail access controls securely, and never fall back from TLS to insecure. C is wrong — error handlers must NOT display debugging/stack-trace information.
 </details>
 
 **D5-Q3.** *(Topic 5.1 · drag-and-drop)* Match each OWASP subtopic to its core requirement:
 
-Options: validate all data on a trusted system; reject failures · require auth; fail securely; salted hashes; POST over TLS · single authz component; fail securely; restrict to authorized users · crypto fails securely; strong algorithms; validate certs · no stack traces; deny by default; log on trusted system · TLS always; no insecure fallback
+Options: single authz component; fail securely; restrict to authorized users · validate all data on a trusted system; reject failures · require auth; fail securely; salted hashes; POST over TLS · crypto fails securely; strong algorithms; validate certs · no stack traces; deny by default; log on trusted system · TLS always; no insecure fallback
 
 <details>
 <summary>Answer & explanation</summary>
@@ -525,7 +556,7 @@ Options: validate all data on a trusted system; reject failures · require auth;
 
 **D5-Q14.** *(Topic 5.1 · matrix)* Tick the correct OWASP subtopic for each requirement:
 
-| Requirement | Input validation | Auth & password mgmt | Access control | Crypto | Error handling & logging | Communication security |
+| Requirement | Communication security | Auth & password mgmt | Access control | Crypto | Input validation | Error handling & logging |
 |---|---|---|---|---|---|---|
 | Reject malformed input |  |  |  |  |  |  |
 | Use salted one-way password hashes |  |  |  |  |  |  |
@@ -543,20 +574,23 @@ Options: validate all data on a trusted system; reject failures · require auth;
 
 ## Topic 5.2 — Create a CSR with OpenSSL and secure a web application
 
+Mental model: the private key never leaves the server. You prove possession with a CSR (public key plus DN) that a CA signs into a certificate; clients then match the SAN (not CN), verify the chain, and the key/cert pair must match. Generate, inspect, sign, install, verify — in that order.
+
 A Certificate Signing Request (CSR) is a PEM-encoded block containing your public key and distinguished name (DN), submitted to a Certificate Authority (CA) to be signed into an X.509 certificate. Topic 5.2 tests the full workflow with OpenSSL: generate the private key and CSR together with the correct flags (-newkey, -keyout, -out, -subj, SAN via -addext), send the CSR to the provided CA, then install the returned certificate with its private key to secure a web application over TLS and verify the result.
 
 *Why it matters:* Module 1 items are single-choice (which OpenSSL command generates a key and CSR together; what the Common Name specifies), multiple-answer (CSR/certificate facts), and drag-and-drop ordering (generate, send to CA, install). Module 2 tasks are hands-on CSR generation and TLS installation of a web app.
 
 ### Key concepts
 
-- **CSR (PKCS#10)** — A PEM block starting with -----BEGIN CERTIFICATE REQUEST----- containing the public key and a distinguished name. It never contains the private key. CN is required; O/OU/C are optional; SAN is added via -addext.
+- **CSR (PKCS#10)** — A PEM block starting with -----BEGIN CERTIFICATE REQUEST----- containing the public key and a distinguished name. It never contains the private key. the exam's provided CA requires CN in the DN; O/OU/C are optional; SAN is added via -addext.
 - **Private key** — Generated alongside the CSR by openssl req -newkey and written by -keyout. It never leaves your system or is sent to the CA; protect it with 0600 permissions.
-- **Common Name (CN)** — The DN field specifying the hostname/domain the certificate is issued for (e.g. automation.acme.example). It is required in a CSR, but modern clients ignore CN for hostname matching.
+- **Common Name (CN)** — The DN field specifying the hostname/domain the certificate is issued for (e.g. automation.acme.example). The exam CA requires it, but modern clients ignore CN for hostname matching.
 - **subjectAltName (SAN)** — The X.509 extension listing the DNS names and IPs a certificate covers. Browsers require SAN since 2017 — a cert without matching SAN entries produces hostname warnings even when CN is correct. Add it with openssl req -addext.
 - **OpenSSL req flags** — -newkey rsa:2048 creates a new 2048-bit RSA key; -keyout writes the private key; -out writes the CSR; -subj supplies the DN non-interactively; -nodes skips key encryption; -addext adds extensions such as subjectAltName. *(tool: openssl)*
 - **CA signing** — The CA verifies your control of the domain, then signs the CSR's public key and DN into an X.509 certificate with its own key, producing a certificate you install. The CA never sees the private key.
-- **Installation** — The signed certificate plus the private key are wired into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, gunicorn --cert/--key, or uwsgi --https.
-- **Verification** — openssl req -text inspects the CSR; openssl x509 -text shows the issued certificate; openssl verify -CAfile checks the chain; comparing certificate and key moduli proves the key pair matches. *(tool: openssl)*
+- **Installation** — The signed certificate plus the private key are wired into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, gunicorn --certfile/--keyfile, or uwsgi --https.
+- **Verification** — openssl req -text inspects the CSR; openssl x509 -text shows the issued certificate; openssl verify -CAfile checks the chain; comparing certificate and key moduli (RSA only) proves the key pair matches; for other key types compare public keys (openssl x509 -pubkey vs openssl pkey -pubout). *(tool: openssl)*
+- **PKI in 60 seconds** — A Certificate Authority signs a certificate binding a name to a public key. TLS: the client verifies the chain to a trusted CA and that the name matches a SAN. The private key never leaves the server; the CSR (public key + DN) is all the CA receives.
 
 ### Installation & setup — OpenSSL
 
@@ -637,7 +671,7 @@ Public Key Infrastructure (PKI) ties a hostname to a public key through an X.509
 | Private key (PKCS#8 PEM) | The RSA private key generated by -newkey | SECRET — stays on your host (0600), never sent to the CA |
 | CSR (PKCS#10 PEM) | Public key + distinguished name (CN required; SAN via -addext) | Safe to send — it carries only public information |
 | Certificate (X.509 PEM) | CSR contents + CA signature, validity dates, issuer chain | Public — distributed to clients, installed with the key |
-A CSR is signed by your private key, so the CA can verify you possess it when it later sees the certificate used in a handshake. That is why the private key must never leave the host and why the CSR is the only thing transmitted.
+A CSR is signed by your private key, so the CA verifies possession from the CSR signature at submission time (the TLS handshake later proves possession to the client, not the CA). That is why the private key must never leave the host and why the CSR is the only thing transmitted.
 > **Tip:** The private key never leaves your system. Exam options claiming the CSR contains the private key are wrong — a CSR carries the PUBLIC key.
 
 ### Step-by-step workflow: generate, send, install, verify
@@ -656,7 +690,7 @@ openssl req -newkey rsa:2048 -nodes \
   -addext "subjectAltName=DNS:automation.acme.example,DNS:www.acme.example"
 # -newkey rsa:2048  -> new 2048-bit RSA private key (2048+ is the exam minimum)
 # -keyout           -> private key path          -out -> CSR path
-# -subj             -> DN supplied non-interactively (CN is REQUIRED)
+# -subj             -> DN supplied non-interactively (exam CA requires CN; clients match SAN, not CN)
 # -addext           -> SAN extension (browsers require SAN, not CN, since 2017)
 ```
 
@@ -697,12 +731,13 @@ server {
 *TLS for gunicorn/uwsgi app servers, plus live-handshake check* (bash)
 
 ```bash
-gunicorn 'acme_app:app' --bind 127.0.0.1:8000 \
-  --cert /etc/nginx/tls/acme-web.crt --key /etc/nginx/tls/acme-web.key
+# App-server termination (choose ONE termination point — here gunicorn itself):
+# gunicorn's TLS flags are --certfile/--keyfile (there is no --cert flag):
+gunicorn 'acme_app:app' --bind 0.0.0.0:443 \
+  --certfile /etc/nginx/tls/acme-web.crt --keyfile /etc/nginx/tls/acme-web.key
 # uwsgi equivalent: --https 443,/etc/nginx/tls/acme-web.crt,/etc/nginx/tls/acme-web.key
-
-openssl s_client -connect automation.acme.example:443 \
-  -servername automation.acme.example </dev/null | head -n 20   # verify: issuer + SAN
+# (When nginx terminates TLS instead, gunicorn binds plain HTTP on 127.0.0.1:8000
+#  behind proxy_pass — do not enable TLS in both places.)
 ```
 Key/cert mismatch is the most common install failure. Compare the moduli — identical hashes prove the key and certificate are a pair: openssl x509 -in CERT -noout -modulus | openssl sha256 versus openssl rsa -in KEY -noout -modulus | openssl sha256.
 
@@ -729,7 +764,7 @@ Key/cert mismatch is the most common install failure. Compare the moduli — ide
 - Distractor commands do different jobs: openssl verify checks certificates, openssl enc encrypts/decrypts, openssl dgst hashes.
 - The Common Name (CN) specifies the hostname/domain the certificate is issued for.
 - Workflow order is always: generate key + CSR -> send CSR to CA -> install certificate + key.
-- Multiple-answer CSR facts: CSR = public key + DN; CN required; private key never sent; CSR does NOT contain the private key.
+- Multiple-answer CSR facts: CSR = public key + DN; CN per CA policy; private key never sent; CSR does NOT contain the private key.
 <details>
 <summary>Worked example: which command generates a private key and CSR together?</summary>
 
@@ -751,6 +786,13 @@ Answer: CN = the hostname/domain the certificate is issued for. Correct order: g
 
 </details>
 
+### Key takeaways
+
+- One command makes key+CSR: openssl req -newkey rsa:2048 -nodes -keyout  # -nodes deprecated since OpenSSL 3.0; current spelling is -noenc -out -subj (CN per the provided CA's policy) -addext SAN — the private key is never sent; SAN is what modern clients match.
+- Lab CAs must be created before signing; signing must carry ALL requested SANs (list them in the extfile or copy extensions), and nginx should serve the full chain.
+- Verify subject/SAN, chain (openssl verify), and key pairing (RSA modulus match, or generic public-key comparison for other key types).
+- Application TLS flags differ by server: gunicorn --certfile/--keyfile; pick ONE termination point (nginx or the app server), never both.
+
 ### Subtopic breakdown
 
 #### CSR generation with openssl req
@@ -761,6 +803,7 @@ The canonical exam snippet is openssl req -newkey rsa:2048 -keyout KEY.key -out 
 
 ```bash
 # Canonical exam command: private key + CSR generated together
+# Existing-key variant (key already on the server): openssl req -new -key existing.key -out server.csr -subj "..." -addext "subjectAltName=DNS:..."
 openssl req -newkey rsa:2048 -nodes \
   -keyout netops.key -out netops.csr \
   -subj "/C=US/O=Acme Corp/OU=Automation/CN=netops.acme.example" \
@@ -776,8 +819,8 @@ ls -l netops.key netops.csr    # both artifacts exist before submission
 
 #### CSR anatomy & DN fields
 
-A CSR is a PEM-encoded PKCS#10 block beginning with -----BEGIN CERTIFICATE REQUEST----- that carries exactly two things: your public key and a distinguished name (DN). The DN's fields are country (C), organization (O), organizational unit (OU), and Common Name (CN). The Common Name is REQUIRED in a CSR and specifies the hostname/domain the certificate is issued for — for example automation.acme.example. Inspect it with openssl req -text; never expect private key material inside a CSR.
-Modern clients — browsers since 2017 — ignore CN for hostname matching and require subjectAltName (SAN) DNS entries instead, added at generation time with -addext "subjectAltName=DNS:...". A certificate whose hostname matches only CN produces browser warnings; that is the most-tested troubleshooting fact in this topic. CN remains required in the CSR and names the identity, while SAN carries what clients actually match.
+A CSR is a PEM-encoded PKCS#10 block beginning with -----BEGIN CERTIFICATE REQUEST----- that carries your public key and distinguished name (plus a version, requested attributes such as SAN extensions, and a signature over the request) (DN). The DN's fields are country (C), organization (O), organizational unit (OU), and Common Name (CN). The Common Name is REQUIRED in a CSR and specifies the hostname/domain the certificate is issued for — for example automation.acme.example. Inspect it with openssl req -text; never expect private key material inside a CSR.
+Modern clients — browsers since 2017 — ignore CN for hostname matching and require subjectAltName (SAN) DNS entries instead, added at generation time with -addext "subjectAltName=DNS:...". A certificate whose hostname matches only CN produces browser warnings; that is the most-tested troubleshooting fact in this topic. CN follows the CA's policy (the exam CA requires it) and names the identity, while SAN carries what clients actually match.
 *CSR anatomy: DN fields, public key, PEM envelope* (bash)
 
 ```bash
@@ -816,7 +859,7 @@ openssl x509 -in netops.crt -noout -subject -issuer -dates
 
 #### Installing certificate + key for TLS
 
-Installation wires the signed certificate AND the private key into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, or gunicorn --cert/--key and uwsgi --https for app servers. The private key must be protected — 0600 permissions, owned by root — while the certificate is public and can be distributed freely. Serve the full chain (leaf plus intermediates) or clients cannot build trust to the root.
+Installation wires the signed certificate AND the private key into the web application's TLS configuration: nginx ssl_certificate/ssl_certificate_key, or gunicorn --certfile/--keyfile and uwsgi --https for app servers. The private key must be protected — 0600 permissions, owned by root — while the certificate is public and can be distributed freely. Serve the full chain (leaf plus intermediates) or clients cannot build trust to the root.
 The plaintext vhost only 301-redirects to HTTPS — it never serves content, satisfying the no-insecure-fallback rule from topic 5.1.f. After reload, prove the handshake with openssl s_client: the served certificate must show the right issuer and SAN entries. Key/cert mismatch is the most common install failure — compare moduli when a handshake silently fails.
 *Key permissions, nginx TLS wiring, and a live handshake check* (bash)
 
@@ -866,7 +909,11 @@ openssl s_client -connect netops.acme.example:443 \
 > **Task — Issue and verify a TLS certificate for Acme's web app:** Acme Corp's automation web app must serve TLS after the security review. A lab CA (lab-ca.crt/lab-ca.key) stands in for the exam's provided Certificate Authority. Generate a 2048-bit RSA private key and a CSR for automation.acme.example with the correct SAN, inspect the CSR, obtain the signed certificate from the CA, verify the chain and the key/cert pairing, and write the nginx TLS lines that install them.
 
 ```bash
-# Step 1 — private key + CSR with SAN, one command (CN required)
+# Step 0 — create the lab CA (the exam's PROVIDED CA did this for you):
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+  -keyout lab-ca.key -out lab-ca.crt -subj "/CN=acme-lab-ca"
+
+# Step 1 — private key + CSR with SAN, one command (exam CA requires CN in the DN; clients match SAN)
 openssl req -newkey rsa:2048 -nodes \
   -keyout acme-web.key -out acme-web.csr \
   -subj "/C=US/O=Acme Corp/CN=automation.acme.example" \
@@ -878,7 +925,7 @@ openssl req -in acme-web.csr -noout -text | head -n 12
 # Step 3 — the CA signs the CSR (exam: submit to the provided CA; lab: local CA)
 openssl x509 -req -in acme-web.csr -CA lab-ca.crt -CAkey lab-ca.key \
   -CAcreateserial -out acme-web.crt -days 365 -sha256 \
-  -extfile <(printf "subjectAltName=DNS:automation.acme.example")
+  -extfile <(printf "subjectAltName=DNS:automation.acme.example,DNS:www.acme.example")  # BOTH SANs from the CSR
 
 # Step 4 — verify the issued certificate and that key and cert are a matching pair
 openssl x509 -in acme-web.crt -noout -subject -ext subjectAltName
@@ -889,6 +936,8 @@ openssl verify -CAfile lab-ca.crt acme-web.crt        # -> acme-web.crt: OK
 # Step 5 — install cert + key in nginx (key: chmod 600, root-owned)
 # ssl_certificate     /etc/nginx/tls/acme-web.crt;
 # ssl_certificate_key /etc/nginx/tls/acme-web.key;
+# Generic (any key type) pairing check: compare public keys instead of RSA modulus:
+#   openssl x509 -in acme-web.crt -noout -pubkey  vs  openssl pkey -in acme-web.key -pubout
 ```
 
 *Verification:* openssl req -in acme-web.csr -noout -text shows a PEM CSR whose subject contains CN=automation.acme.example and a public key (no private key material); openssl verify -CAfile lab-ca.crt acme-web.crt prints 'acme-web.crt: OK'; the modulus hash comparison prints 'key/cert match'; acme-web.key is mode 0600 and the CSR (not the key) is what was sent to the CA.
@@ -897,33 +946,33 @@ openssl verify -CAfile lab-ca.crt acme-web.crt        # -> acme-web.crt: OK
 
 **D5-Q4.** *(Topic 5.2 · single-choice)* Which OpenSSL command generates a private key and a CSR together?
 
-- A. openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr
-- B. openssl verify CSR.csr
+- A. openssl verify CSR.csr
+- B. openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr
 - C. openssl enc -aes-256-cbc
 - D. openssl dgst -sha256
 
 <details>
 <summary>Answer & explanation</summary>
-**A.** A. openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr generates a 2048-bit RSA private key and a CSR in one command. verify checks a cert, enc encrypts, dgst hashes — none produce a CSR.
+**B.** openssl req -newkey rsa:2048 -keyout KEY.key -out CSR.csr generates a 2048-bit RSA private key and a CSR in one command. verify checks a cert, enc encrypts, dgst hashes — none produce a CSR.
 </details>
 
 **D5-Q5.** *(Topic 5.2 · multiple-answer)* Which are correct CSR/certificate facts? (Select all that apply)
 
-- A. A CSR contains the public key and a distinguished name
-- B. The Common Name field is required when submitting a CSR to a CA
-- C. The private key is kept secret and never sent to the CA
-- D. The CSR contains the private key
+- A. The CSR contains the private key
+- B. The private key is kept secret and never sent to the CA
+- C. The provided (exam) CA requires a CN in the CSR DN; clients match the SAN
+- D. A CSR contains the public key and a distinguished name
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. A CSR = public key + DN; Common Name is required; the private key stays secret. D is wrong — the CSR contains the public key, not the private key.
+**B, C, D.** A CSR is public key + DN and never contains the private key (that stays secret and is never sent). The exam CA requires CN in the DN, but modern clients match SAN — CN is CA policy, not a PKCS#10 requirement.
 </details>
 
 **D5-Q6.** *(Topic 5.2 · drag-and-drop)* Arrange the CSR/certificate workflow in correct order:
 
 ```
-[ ] Install the certificate + key to secure the web app (TLS)
 [ ] Send the CSR to the Certificate Authority
+[ ] Install the certificate + key to secure the web app (TLS)
 [ ] Generate a private key + CSR with openssl req
 ```
 
@@ -934,21 +983,23 @@ openssl verify -CAfile lab-ca.crt acme-web.crt        # -> acme-web.crt: OK
 
 **D5-Q15.** *(Topic 5.2 · single-choice)* What does the Common Name (CN) field in a CSR specify?
 
-- A. The private key passphrase
-- B. The hostname/domain the certificate is issued for
-- C. The CA's signing algorithm
-- D. The token scope
+- A. The hostname/domain the certificate is issued for
+- B. The token scope
+- C. The private key passphrase
+- D. The CA's signing algorithm
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. The Common Name (CN) specifies the hostname/domain the certificate is issued for. It is not a passphrase, signing algorithm, or token scope.
+**A.** The Common Name (CN) specifies the hostname/domain the certificate is issued for. It is not a passphrase, signing algorithm, or token scope.
 </details>
 
-> **Summary:** openssl req -newkey generates the private key and CSR together; the CSR (public key + DN with required CN and SAN) goes to the CA, which returns a signed X.509 certificate. You install the certificate with the private key into the web app's TLS configuration and verify the chain, hostname SAN, and key/cert pairing.
+> **Summary:** openssl req -newkey generates the private key and CSR together; the CSR (public key + DN with CN (per CA policy) and SAN) goes to the CA, which returns a signed X.509 certificate. You install the certificate with the private key into the web app's TLS configuration and verify the chain, hostname SAN, and key/cert pairing.
 
 ---
 
 ## Topic 5.3 — Use OAuth2+ to obtain an authentication token
+
+Mental model: three roles, two destinations. The client authenticates only to the authorization server and receives a short-lived scoped access token; that token — never the secret, never a refresh token — is presented to resource servers. Client-credentials machines re-request a fresh token on expiry; refresh tokens belong to authorization-code flows.
 
 OAuth2+ (OAuth 2.0) is an authorization framework in which a client obtains a short-lived access token from an authorization server and presents that token to a resource server in the Authorization: Bearer header. Topic 5.3 tests the three roles (client, authorization server, resource server), the grant types (client credentials, authorization code, refresh token), token anatomy (access vs refresh token, scope, expiry), and real flows including refresh-on-401.
 
@@ -1019,7 +1070,7 @@ OAuth2+ separates identity from resources. The client authenticates to the autho
 
 - Client credentials grant — machine-to-machine. The automation client POSTs its client_id, client_secret, and the minimum scope it needs; it receives an access token. This is the grant Acme uses and the one Module 2 tasks build.
 - Authorization code grant — a human authorizes the application; the identity provider returns a code that the client exchanges at the token endpoint for an access token (usually with a refresh token).
-- Refresh token grant — exchanges a long-lived refresh_token for a new access token when the old one expires, avoiding re-entering client secrets repeatedly.
+- Refresh token grant — exchanges a long-lived refresh_token (issued at the authorization server's discretion — in modern practice with authorization-code flows) for a new access token. NOTE: a client-credentials response SHOULD NOT include a refresh token (RFC 6749 §4.4.3) — machine clients simply re-request a new access token with their client credentials.
 *Token request to the authorization server (client credentials grant)* (bash)
 
 ```bash
@@ -1031,6 +1082,11 @@ curl -s https://auth.acme.example/oauth2/token \
 # -> {"access_token":"AT-9f3a1c7e2b","token_type":"Bearer",
 #     "expires_in":3600,"scope":"read:inventory"}
 # Request the MINIMUM scope needed — over-granting widens the blast radius of a stolen token.
+
+# Many authorization servers instead require HTTP Basic client authentication
+# at the token endpoint (the AS dictates; RFC 6749 permits both forms):
+#   curl -s -u "$CLIENT_ID:$CLIENT_SECRET" https://auth.../oauth2/token \
+#     -d grant_type=client_credentials -d scope=read:inventory
 ```
 How the exam asks about it: D5-Q16 asks what authenticates the client to the authorization server — client_id + client_secret under the client credentials grant. The access token is never used to authenticate to the authorization server; it is presented to the resource server.
 
@@ -1064,12 +1120,12 @@ class OAuth2Client:
         resp.raise_for_status()               # invalid_client / unauthorized_client fail here
         payload = resp.json()
         self._token = payload["access_token"]             # short-lived bearer token
-        self._expires_at = time.time() + payload["expires_in"]
+        self._expires_at = time.time() + payload.get("expires_in", 3600)
         return payload
 
     def call_resource(self, path="/devices"):
         if self._token is None or time.time() >= self._expires_at:
-            self.fetch_token()                 # proactive refresh before expiry
+            self.fetch_token()                 # proactive re-request before expiry (client-credentials: no refresh token exists)
         headers = {"Authorization": f"Bearer {self._token}"}
         resp = requests.get(f"{RESOURCE_URL}{path}", headers=headers, timeout=10)
         if resp.status_code == 401:            # reactive refresh: resource server saw expiry
@@ -1096,7 +1152,7 @@ The token is presented in the header only. A query string would be logged by pro
 - Secret leakage: hardcoding client_secret in source (topic 5.4) leaks the client identity itself, not just a session.
 - Role confusion: presenting the client_secret or refresh token to the resource server instead of the access token — wrong destination, guaranteed 401.
 - Ignoring expiry: calling APIs with a stale cached token instead of refreshing on expiry or on 401.
-> **Warning:** The classic exam distractor: 'the client_secret is sent to the resource server as the access token' (D5-Q8 option D). It is wrong — the secret authenticates to the AUTHORIZATION server to obtain a token; the access token is what the RESOURCE server validates.
+> **Warning:** The classic exam distractor: 'the client_secret is sent to the resource server as the access token' (D5-Q8 option B). It is wrong — the secret authenticates to the AUTHORIZATION server to obtain a token; the access token is what the RESOURCE server validates.
 **Troubleshooting token errors**
 
 | HTTP status | Meaning | Fix |
@@ -1108,7 +1164,7 @@ The token is presented in the header only. A query string would be logged by pro
 ### Exam tips
 
 - What goes where: client_id + client_secret -> authorization server's token endpoint; access token -> resource server's Authorization: Bearer header.
-- Access tokens are short-lived and scoped; the resource server validates token and scope; expired tokens are refreshed — all three appear together in correct multiple-answer options.
+- Access tokens are short-lived and scoped; the resource server validates token and scope; a new access token is obtained on expiry (re-request for client-credentials; refresh_token grant only where one was issued) — all three appear together in correct multiple-answer options.
 - Machine-to-machine integrations use the client credentials grant; no user is involved.
 - Refresh-on-401 is the standard reactive pattern: fetch a new token, retry once.
 <details>
@@ -1132,12 +1188,19 @@ Answer: client_id + client_secret (client credentials grant). The access token a
 
 </details>
 
+### Key takeaways
+
+- Three roles: client authenticates to the authorization server; the resource server only ever sees the access token (Authorization: Bearer).
+- Machine-to-machine uses client_credentials (HTTP Basic is the method authorization servers MUST support; body parameters are NOT RECOMMENDED — as the AS dictates) and should not receive a refresh token (RFC 6749 SHOULD NOT — deviation allowed for valid reason) — it re-requests a new access token on expiry.
+- Refresh-token grants apply where a refresh token was issued (modern practice: authorization-code flows) (plus PKCE/client auth at the code exchange); access tokens are short-lived, scoped, and presented never in URL query strings.
+- Cache until expiry with a safety margin, and on 401 re-request exactly once then retry once — no refresh loops.
+
 ### Subtopic breakdown
 
 #### Grant types
 
 Grant types determine how a client obtains tokens. The client credentials grant is machine-to-machine: the client POSTs grant_type=client_credentials with its client_id, client_secret, and requested scope to the token endpoint and receives an access token — no human is involved. This is the grant Acme's automation client uses. The authorization code grant is user-consented: the identity provider redirects back with a code that the client exchanges at the token endpoint for an access token, usually accompanied by a refresh token.
-The refresh token grant exchanges a long-lived refresh_token for a fresh access token when the previous one expires, avoiding repeated re-authentication with client secrets. All three grants POST to the same token endpoint with grant_type selecting the behavior; the exam's single-choice items ask which grant fits machine-to-machine integrations (client credentials) and which credentials authenticate the client at that endpoint (client_id + client_secret).
+The refresh token grant exchanges a long-lived refresh_token (authorization-code-issued only) for a fresh access token. Client-credentials machines never get a refresh token — they re-request access tokens instead. All three grants POST to the same token endpoint with grant_type selecting the behavior; the exam's single-choice items ask which grant fits machine-to-machine integrations (client credentials) and which credentials authenticate the client at that endpoint (client_id + client_secret).
 *The three grants posted to one token endpoint* (bash)
 
 ```bash
@@ -1156,6 +1219,10 @@ curl -s https://auth.acme.example/oauth2/token \
 curl -s https://auth.acme.example/oauth2/token \
   -d grant_type=refresh_token -d refresh_token="$REFRESH_TOKEN" \
   -d client_id=acme-automation -d scope=read:inventory
+
+# Authorization-code exchange MUST authenticate the (confidential) client too:
+#   -d client_secret="$CLIENT_SECRET"   (or the Basic form above)
+# ...and public clients send a PKCE code_verifier (RFC 7636).
 ```
 > **Warning:** Request the MINIMUM scope needed. Over-granting widens the blast radius of a stolen token — exam options that request admin scopes for read-only tasks are wrong.
 
@@ -1237,15 +1304,15 @@ def get_token():
     resp.raise_for_status()
     payload = resp.json()
     _cache["token"] = payload["access_token"]
-    _cache["expires_at"] = time.time() + payload["expires_in"]
+    _cache["expires_at"] = time.time() + payload.get("expires_in", 3600)
     return _cache["token"]
 
 def call(path="/devices"):
     if _cache["token"] is None or time.time() >= _cache["expires_at"]:
-        get_token()                            # proactive refresh before expiry
+        get_token()                            # proactive re-request before expiry (client-credentials: no refresh token exists)
     headers = {"Authorization": f"Bearer {_cache['token']}"}
     resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)
-    if resp.status_code == 401:                # reactive refresh: retry exactly once
+    if resp.status_code == 401:                # reactive re-request: retry exactly once
         get_token()
         headers = {"Authorization": f"Bearer {_cache['token']}"}
         resp = requests.get(RESOURCE_URL + path, headers=headers, timeout=10)
@@ -1282,11 +1349,11 @@ class OAuth2Client:
         resp.raise_for_status()
         payload = resp.json()
         self._token = payload["access_token"]
-        self._expires_at = time.time() + payload["expires_in"]
+        self._expires_at = time.time() + payload.get("expires_in", 3600)
         return payload
     def call_resource(self):
         if self._token is None or time.time() >= self._expires_at:
-            self.fetch_token()                       # proactive refresh before expiry
+            self.fetch_token()                       # proactive re-request before expiry (client-credentials: no refresh token exists)
         headers = {"Authorization": f"Bearer {self._token}"}
         resp = requests.get(RESOURCE_URL + "/devices", headers=headers, timeout=10)
         if resp.status_code == 401:                  # token expired server-side
@@ -1315,31 +1382,45 @@ if __name__ == "__main__":
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. The client obtains a short-lived access token from the authorization server and presents it in the Authorization: Bearer header. The client_secret authenticates to the authorization server (not the resource server); a private key/CSR are for TLS, not OAuth2+.
+**B.** The client obtains a short-lived access token from the authorization server and presents it in the Authorization: Bearer header. The client_secret authenticates to the authorization server (not the resource server); a private key/CSR are for TLS, not OAuth2+.
 </details>
 
 **D5-Q8.** *(Topic 5.3 · multiple-answer)* Which are correct OAuth2+ facts? (Select all that apply)
 
-- A. Access tokens are short-lived and scoped
-- B. The resource server validates the token and its scope
-- C. Tokens should be refreshed when expired
-- D. The client_secret is sent to the resource server as the access token
+- A. The resource server validates the token and its scope
+- B. The client_secret is sent to the resource server as the access token
+- C. For client-credentials, the client obtains a NEW access token on expiry (no refresh token is issued for that grant)
+- D. Access tokens are short-lived and scoped
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Tokens are short-lived/scoped; the resource server validates token + scope; refresh on expiry. D is wrong — the client_secret authenticates to the authorization server to obtain a token; it is never itself the access token.
+**A, C, D.** Access tokens are short-lived and scoped, and the resource server validates token + scope. For client-credentials there is no refresh token — the machine simply re-requests a new access token. The client_secret option is wrong: the secret authenticates to the authorization server and is never sent to the resource server as a token.
 </details>
 
 **D5-Q16.** *(Topic 5.3 · single-choice)* In OAuth2+, what authenticates the client to the authorization server to obtain a token?
 
-- A. The access token
+- A. The bearer header
 - B. The client_id + client_secret (client credentials grant)
 - C. The CSR
-- D. The bearer header
+- D. The access token
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. In the client credentials grant, the client_id + client_secret authenticate the client to the authorization server to obtain a token. The access token is presented to the resource server, not used to authenticate to the authorization server.
+**B.** In the client credentials grant, the client_id + client_secret authenticate the client to the authorization server to obtain a token. The access token is presented to the resource server, not used to authenticate to the authorization server.
+</details>
+
+**D5-Q18.** *(Topic 5.3 · drag-and-drop)* Arrange the OAuth2+ client-credentials flow in order:
+
+```
+[ ] Client presents the access token to the RESOURCE server as Authorization: Bearer
+[ ] On expiry/401, obtain a NEW access token (client-credentials machines re-request; no refresh token is issued)
+[ ] Authorization server returns a short-lived scoped access token
+[ ] Client authenticates to the AUTHORIZATION server token endpoint (client_id + client_secret)
+```
+
+<details>
+<summary>Answer & explanation</summary>
+**Client authenticates to the AUTHORIZATION server token endpoint (client_id + client_secret) → Authorization server returns a short-lived scoped access token → Client presents the access token to the RESOURCE server as Authorization: Bearer → On expiry/401, obtain a NEW access token (client-credentials machines re-request; no refresh token is issued).** Credentials go only to the authorization server; the resulting access token is presented to resource servers. Client-credentials responses should not include a refresh token (RFC 6749) — the machine re-requests a token when the cached one expires or draws a 401.
 </details>
 
 > **Summary:** OAuth2+ separates roles: the client authenticates to the authorization server with client_id + client_secret (client credentials grant for machine-to-machine), receives a short-lived scoped access token, and presents it to the resource server as Authorization: Bearer. Tokens are refreshed when expired — proactively before expiry or reactively on a 401.
@@ -1348,13 +1429,15 @@ if __name__ == "__main__":
 
 ## Topic 5.4 — Use a secret management system to secure an application
 
+Mental model: secrets live in a store and are read at runtime, so source code holds only paths, never values. When a secret leaks, the order is fixed: kill it at its issuer first, issue a fresh scoped one, refactor readers, purge history, then rotate on a cadence.
+
 A secret management system — HashiCorp Vault, a cloud secret manager, or platform secret injection — stores credentials so applications read them at runtime instead of hardcoding them into source. Topic 5.4 tests secret-store patterns, runtime read versus hardcoding, rotation and revocation, scoping and least privilege, and the remediation workflow for a secret that has already leaked.
 
 *Why it matters:* Module 1 items are single-choice (how should an application obtain its secrets) and multiple-answer (which secret-management practices are correct). Module 2 tasks are hands-on refactoring of hardcoded tokens to runtime store reads and remediating committed secrets.
 
 ### Key concepts
 
-- **Secret store** — An encrypted, access-controlled, audited repository for credentials — Vault, cloud secret managers (AWS Secrets Manager, Azure Key Vault), Kubernetes Secrets, or orchestrator env injection. Secrets are never committed to source control. *(tool: Vault)*
+- **Secret store** — An encrypted, access-controlled repository (audit logging is DISABLED by default — enable an audit device) for credentials — Vault, cloud secret managers (AWS Secrets Manager, Azure Key Vault), Kubernetes Secrets, or orchestrator env injection. Secrets are never committed to source control. *(tool: Vault)*
 - **Runtime read** — The application fetches secrets at startup or per-use through the store's API or injected environment variables. The source code references only the path or variable name, never the value. *(tool: Vault)*
 - **Hardcoding anti-pattern** — Secrets embedded in source, comments, or config get committed to version control and remain in git history permanently — deleting the file does not remove the blob. Hardcoding is the exact pattern Module 1 items test you can reject.
 - **Rotation** — Scheduled replacement of secrets so a compromise has a bounded exposure window. Stores support versioned values, so a new version can be issued before the old one is retired. *(tool: Vault)*
@@ -1362,6 +1445,7 @@ A secret management system — HashiCorp Vault, a cloud secret manager, or platf
 - **Scoping / least privilege** — Policies grant each service read access to only the secret paths it needs — not wildcards — so one compromised service cannot reach every credential. *(tool: Vault)*
 - **Dynamic secrets** — The store generates short-lived credentials on demand (Vault's dynamic database/cloud engines). Each credential expires quickly, minimizing leak damage. *(tool: Vault)*
 - **Leaked-secret migration workflow** — The ordered remediation: revoke the leaked secret, issue a new one into the store, scope access to the consuming service, refactor code to a runtime read, purge git history, then schedule rotation. *(tool: Vault)*
+- **Vault bootstrapping (the chicken-and-egg problem)** — An app needs a first Vault credential to fetch secrets. AppRole (role_id + secret_id delivered by different channels) or platform-issued short-lived tokens solve it; a long-lived static VAULT_TOKEN in env is a bootstrap convenience with the same leak risk as any secret.
 
 ### Installation & setup — hvac
 
@@ -1380,6 +1464,16 @@ python3 -c "import hvac; print(hvac.__version__)"
 ```
 
 *import must succeed — the client used for runtime secret reads*
+
+3. **Start a dev Vault and enable the KV mount (lab only)**
+
+```bash
+vault server -dev -dev-root-token-id=root-token   # DEV MODE: in-memory, unsealed, root token - never production
+vault secrets enable -path=acme kv-v2
+export VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root-token
+```
+
+*Dev mode exists so every lab command runs; production Vault is initialized/unsealed via an operator process with real seal/HSM backing.*
 
 
 ### Installation & setup — Vault
@@ -1420,12 +1514,12 @@ vault version
 
 ### How it works: store patterns
 
-Secret management systems keep credentials encrypted at rest, gate access behind policies and authentication, and audit every read. The application never embeds a secret — it asks the store at runtime. In Acme Corp's scenario, a junior engineer hardcoded the API token in source "to make it work fast"; the lead rejected the change because once committed, the credential is public forever.
+Secret management systems keep credentials encrypted at rest, gate access behind policies and authentication, and audit reads once an audit device is enabled (off by default). The application never embeds a secret — it asks the store at runtime. In Acme Corp's scenario, a junior engineer hardcoded the API token in source "to make it work fast"; the lead rejected the change because once committed, the credential is public forever.
 **Storage patterns and how the app reads them**
 
 | Pattern | How the app obtains secrets | Notes |
 |---|---|---|
-| HashiCorp Vault (KV engine) | API read: client.secrets.read('path') after authenticating to Vault | Policies, versioning, rotation, dynamic secrets, full audit log |
+| HashiCorp Vault (KV engine) | API read: client.secrets.kv.v2.read_secret_version(path=..., mount_point=...) after authenticating to Vault | Policies, versioning, rotation, dynamic secrets, audit log once an audit device is enabled (disabled by default) |
 | Cloud secret manager | SDK call to AWS Secrets Manager / GCP Secret Manager / Azure Key Vault | IAM-scoped access; integrates with cloud rotation |
 | Orchestrator env injection | Environment variables injected into the process at runtime | Kubernetes Secret / CI secret masks the value; source holds only the name |
 | Dynamic secrets | Store generates short-lived credentials on demand | Highest leak-resistance: every credential expires quickly |
@@ -1443,10 +1537,13 @@ Secret management systems keep credentials encrypted at rest, gate access behind
 
 ```bash
 # 1) REVOKE the leaked secret first
-vault token revoke "$LEAKED_SESSION_ID"
+# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),
+# e.g. disable/rotate that API key there — revoking a Vault SESSION token does
+# NOT invalidate an application API token. (Use `vault token revoke` only when
+# the leaked secret IS a Vault token.)
 
 # 2) ISSUE a new secret into the store (fresh entropy, scoped path)
-vault kv put acme/data/netops/api token="acme_live_$(openssl rand -hex 24)"
+vault kv put acme/netops/api token="acme_live_$(openssl rand -hex 24)"
 
 # 3) SCOPE access — least-privilege policy: the automation service may only READ this path
 printf 'path "acme/data/netops/api" { capabilities = ["read"] }
@@ -1475,21 +1572,25 @@ def get_api_token():
     )
     if not client.is_authenticated():
         raise RuntimeError("Vault authentication failed")   # fail-secure, never a default
-    return client.secrets.read("acme/data/netops/api").data["token"]
+    return client.secrets.kv.v2.read_secret_version(mount_point="acme", path="netops/api")["data"]["data"]["token"]
 
 API_TOKEN = get_api_token()                 # in memory only — never written to disk/source
 HEADERS = {"Authorization": f"Bearer {API_TOKEN}"}
 ```
-*Kubernetes: Secret stored encrypted in etcd, injected at runtime* (yaml)
+*Kubernetes: Secret by reference (external-secrets), injected at runtime* (yaml)
 
 ```yaml
+# Placeholder ONLY — never commit a real value. Kubernetes Secrets are base64
+# at rest by default (NOT encrypted; encryption at rest needs an encryption
+# provider config). Prefer an external-secrets operator / sealed secrets so
+# source control holds only a reference, never the value:
 apiVersion: v1
 kind: Secret
 metadata:
   name: acme-netops-api
 type: Opaque
 stringData:
-  api_token: "acme_live_9f3a1c7e2b"   # encrypted at rest; access-scoped via RBAC
+  api_token: "REPLACE-VIA-EXTERNAL-SECRETS"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -1554,6 +1655,13 @@ Answer: revoke -> issue new secret into the store -> refactor code to runtime re
 
 </details>
 
+### Key takeaways
+
+- Runtime reads only: hvac kv.v2.read_secret_version(mount_point, path)[data][data][token]; CLI writes use mount/path (no /data/), policies and raw HTTP use mount/data/path.
+- Least-privilege policies read exactly one path (never wildcards); AppRole (role_id + secret_id) bootstraps tokens whose lifetime you configure (secret_id_ttl/token_ttl; defaults can be long or unlimited) instead of a static VAULT_TOKEN.
+- Canonical leaked-secret order: revoke at the ISSUER first, issue fresh into a scoped path, refactor to runtime reads, purge git history, rotate on cadence.
+- Dynamic secrets (database engine with a created role) mint short-TTL credentials instead of rotating static ones; Kubernetes Secrets are base64-encoded objects stored unencrypted in etcd by default (encryption requires an encryption-provider config; external-secrets operators are what turn them into references).
+
 ### Subtopic breakdown
 
 #### Secret store patterns (Vault, cloud, env injection)
@@ -1573,7 +1681,7 @@ aws secretsmanager create-secret --name acme/netops-api \
 
 # Orchestrator injection — Kubernetes Secret consumed by envFrom at runtime:
 kubectl create secret generic acme-netops-api --from-literal=api_token="$API_TOKEN"
-# value is encrypted at rest and RBAC-scoped; source holds only the secret NAME
+# value lives in the secret store (not source); source holds only the secret NAME
 ```
 > **Warning:** Committing .env files 'for convenience' is committing secrets — they are source-controlled credentials by definition and stay in git history forever.
 
@@ -1593,7 +1701,7 @@ git log --all -S "acme_live_9f3a1c7e2b" --oneline           # the commit is stil
 
 # CORRECT pattern: source references only the store path/name — value read at runtime
 #   API_TOKEN = os.environ["ACME_API_TOKEN"]   # injected by the secret manager
-#   token = client.secrets.read("acme/data/netops/api").data["token"]  # Vault API
+#   token = client.secrets.kv.v2.read_secret_version(mount_point="acme", path="netops/api")["data"]["data"]["token"]  # Vault API
 ```
 > **Warning:** Deleting a secret from source does NOT remediate it: git history still contains it, and any copy stolen earlier still works. Only revoke/rotate invalidates stolen copies.
 
@@ -1607,14 +1715,18 @@ The Vault CLI demonstrates both: kv put re-issues a value on the same path (rota
 # ROTATION: re-issue on the same path so future leaks have a bounded window
 vault kv put acme/netops/api token="acme_live_$(openssl rand -hex 24)"
 
-# REVOCATION: invalidate a leaked secret IMMEDIATELY — revoke FIRST
-vault token revoke "$LEAKED_SESSION_ID"
-
-# DYNAMIC SECRETS: short-lived credentials minted on demand (database engine)
+# REVOCATION of a leaked app token happens at its ISSUER first (see ordered steps).
+# Dynamic secrets: create the config AND a role before minting anything:
 vault secrets enable database
-vault write database/config/postgres plugin_name=postgres-database-rotation \
-  connection_url="postgres://vault@db.acme.example/acme" root_password="$ROOT_PW"
-vault read database/creds/ro-user      # e.g. v2-k9x2... with a short TTL
+vault write database/config/postgres \
+  plugin_name="postgresql-database-plugin" \
+  allowed_roles="ro-user" \
+  connection_url="postgresql://{{username}}:{{password}}@db.acme.example:5432/acme?sslmode=require" \
+  username="$DB_ADMIN_USER" password="$DB_ADMIN_PASSWORD"
+vault write database/roles/ro-user \
+  db_name="postgres" creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';" \
+  default_ttl="1h" max_ttl="24h"
+vault read database/creds/ro-user      # short-lived creds, auto-revoked at TTL
 ```
 > **Warning:** Revoke FIRST when a leak is discovered — refactoring code alone does not help; a stolen copy keeps working until the secret is revoked.
 
@@ -1634,10 +1746,15 @@ EOF
 vault policy write netops-api netops-api.hcl
 
 # Bind the policy to an AppRole — one role per service, scoped to its own paths
-vault write auth/approle/role/automation-service policies=netops-api secret_id_ttl=15m
+vault write auth/approle/role/automation-service token_policies=netops-api secret_id_ttl=15m
 
 # WRONG: path "acme/data/*" { capabilities = ["read"] } — a wildcard lets ONE
 # compromised service reach EVERY credential (over-granted blast radius)
+
+# Enable AppRole first if absent: vault auth enable approle
+# The app then logs in with role_id + secret_id (auth/approle/login) to get a
+# short-lived token — the long-lived static VAULT_TOKEN env var is only a
+# bootstrap convenience, never the long-term credential.
 ```
 > **Warning:** Wildcard paths violate least privilege. The scoping answer is always: one service, one path, read capability — never a company-wide wildcard.
 
@@ -1650,7 +1767,10 @@ Revocation-first is the rule for every leak scenario: invalidation neutralizes t
 ```bash
 # Ordered remediation — revocation FIRST:
 # 1) Revoke: any stolen copy must stop working immediately
-vault token revoke "$LEAKED_SESSION_ID"
+# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),
+# e.g. disable/rotate that API key there — revoking a Vault SESSION token does
+# NOT invalidate an application API token. (Use `vault token revoke` only when
+# the leaked secret IS a Vault token.)
 # 2) Re-issue with fresh entropy into a scoped store path
 vault kv put acme/netops/api token="acme_live_$(openssl rand -hex 24)"
 # 3) Verify the old secret is dead (expect 401 from the API)
@@ -1668,19 +1788,23 @@ git filter-repo --replace-text <(printf '%s==>REDACTED\n' "$LEAKED_TOKEN")
 > **Task — Remediate Acme's leaked API token:** Acme Corp discovers the automation client's API token was committed to Git and may have been cloned externally. Walk the full remediation with Vault CLI: revoke the leaked secret, issue a fresh one into the store, write a least-privilege policy for the automation service, purge the secret from git history, and set a rotation cadence. The refactored script reads the token from the store at runtime.
 
 ```bash
+# Canonical order (ONE order everywhere): 1 revoke-at-issuer -> 2 issue fresh -> 3 scope -> 4 refactor to runtime reads -> 5 purge history -> 6 rotate on cadence
 
 # Step 1 — REVOKE first: any stolen copy must stop working immediately
-vault token revoke "$LEAKED_SESSION_ID"
+# FIRST: invalidate the leaked value AT ITS ISSUER (the API/IdP that issued acme_live_...),
+# e.g. disable/rotate that API key there — revoking a Vault SESSION token does
+# NOT invalidate an application API token. (Use `vault token revoke` only when
+# the leaked secret IS a Vault token.)
 
 # Step 2 — ISSUE a fresh secret into the store (fresh entropy, scoped path)
-vault kv put acme/data/netops/api token="acme_live_$(openssl rand -hex 24)"
+vault kv put acme/netops/api token="acme_live_$(openssl rand -hex 24)"
 
 # Step 3 — SCOPE: least-privilege policy; the automation service may only READ this path
 printf 'path "acme/data/netops/api" { capabilities = ["read"] }
 ' > netops-api.hcl
 vault policy write netops-api netops-api.hcl
 
-# Step 4 — PURGE git history (the committed blob survives file deletion)
+# Step 4 — REFACTOR the script (below, Step 5 code) then PURGE git history (the committed blob survives file deletion)
 git filter-repo --replace-text <(printf '%s==>REDACTED
 ' "$LEAKED_TOKEN")
 
@@ -1690,7 +1814,7 @@ import os, hvac
 client = hvac.Client(url=os.environ["VAULT_ADDR"], token=os.environ["VAULT_TOKEN"])
 if not client.is_authenticated():
     raise RuntimeError("Vault auth failed")          # fail-secure
-token = client.secrets.read("acme/data/netops/api").data["token"]
+token = client.secrets.kv.v2.read_secret_version(mount_point="acme", path="netops/api")["data"]["data"]["token"]
 headers = {"Authorization": f"Bearer {token}"}       # used in memory; never written out
 PY
 
@@ -1705,26 +1829,53 @@ PY
 
 **D5-Q9.** *(Topic 5.4 · single-choice)* How should an application obtain its secrets?
 
-- A. Hardcode them in source and commit
-- B. Read them from a secret management system at runtime (never committed)
-- C. Put them in a comment in the source
+- A. Read them from a secret management system at runtime (never committed)
+- B. Put them in a comment in the source
+- C. Hardcode them in source and commit
 - D. Store them in the device running-config
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. Secrets belong in a secret management system (Vault/cloud/env injection), read at runtime — never committed. Hardcoding (A) leaks credentials; comments (C) and running-config (D) are not secure secret storage.
+**A.** Secrets belong in a secret management system (Vault/cloud/env injection), read at runtime — never committed. Hardcoding (C) leaks credentials; comments (B) and running-config (D) are not secure secret storage.
 </details>
 
 **D5-Q10.** *(Topic 5.4 · multiple-answer)* Which are correct secret-management practices? (Select all that apply)
 
-- A. Never commit secrets to source control
-- B. Read secrets at runtime from the secure store
-- C. Rotate/revoke secrets on schedule
-- D. Store secrets in a public code comment for visibility
+- A. Store secrets in a public code comment for visibility
+- B. Rotate/revoke secrets on schedule
+- C. Read secrets at runtime from the secure store
+- D. Never commit secrets to source control
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Never commit secrets; read at runtime from the secure store; rotate/revoke on schedule. D is wrong — public comments leak secrets; that is the opposite of secure storage.
+**B, C, D.** Never commit secrets; read at runtime from the secure store; rotate/revoke on schedule. A is wrong — public comments leak secrets; that is the opposite of secure storage.
+</details>
+
+**D5-Q17.** *(Topic 5.4 · drag-and-drop)* Arrange leaked-secret remediation in the canonical order taught in this course:
+
+```
+[ ] Schedule rotation / short-TTL credentials
+[ ] Revoke/rotate the leaked secret at its ISSUER so stolen copies die immediately
+[ ] Purge the secret from git history (filter-repo)
+[ ] Refactor the app to read secrets from the store at runtime
+[ ] Issue a fresh secret into a least-privilege store path
+```
+
+<details>
+<summary>Answer & explanation</summary>
+**Revoke/rotate the leaked secret at its ISSUER so stolen copies die immediately → Issue a fresh secret into a least-privilege store path → Refactor the app to read secrets from the store at runtime → Purge the secret from git history (filter-repo) → Schedule rotation / short-TTL credentials.** Revoke at the issuer first (revoking a Vault session token does not invalidate an application API token), then issue, scope, refactor to runtime reads, purge history, and rotate on cadence. Deleting the file in a new commit leaves the blob in history.
+</details>
+
+**D5-Q20.** *(Topic 5.4 · single-choice)* An application needs its first Vault credential at boot without committing a long-lived static VAULT_TOKEN. Which pattern is correct?
+
+- A. AppRole login: role_id + secret_id delivered via separate channels mint a short-lived token scoped by policy
+- B. Bake the Vault token into the device running-config
+- C. Commit a .env file with the root token (the repo is private)
+- D. Give the app a wildcard policy (path "*" read) so any path works
+
+<details>
+<summary>Answer & explanation</summary>
+**A.** AppRole bootstraps a short-lived, least-privilege token without a permanent static credential in source. Committed tokens, wildcard policies, and device-config secrets all leak or over-grant.
 </details>
 
 > **Summary:** Secrets live in a secret management system — Vault, a cloud secret manager, or injected environment variables — and applications read them at runtime instead of hardcoding them. Access is scoped least-privilege, secrets rotate and are revoked on schedule, and a leaked secret is remediated revoke-first, then re-issue, refactor, purge history.
@@ -1732,6 +1883,8 @@ PY
 ---
 
 ## Topic 5.5 — Use tokens, headers, and secrets to secure a REST API
+
+Mental model: secure a REST API in layers that fail closed — token in the Authorization header compared in constant time, TLS with no plaintext fallback, secrets injected from a store at startup (crash loudly if missing), and one central authorization check that denies on any error.
 
 Securing a REST API stacks four layers: tokens presented in headers (Authorization: Bearer or an API-key header), TLS for all authenticated traffic with no insecure fallback, secrets read from a secret store rather than hardcoded, and access controls that fail securely — deny by default — combined with input validation. Topic 5.5 tests exactly these layers and how requirements map to them.
 
@@ -1753,6 +1906,7 @@ Securing a REST API stacks four layers: tokens presented in headers (Authorizati
 1. **Install FastAPI and uvicorn (pip)**
 
 ```bash
+export ACME_API_TOKEN="$(openssl rand -hex 16)"  # lab token; production injects from the secret store
 python3 -m pip install --user fastapi uvicorn
 ```
 
@@ -1769,7 +1923,7 @@ python3 -c "import fastapi, uvicorn; print(fastapi.__version__, uvicorn.__versio
 3. **Run the hardened API**
 
 ```bash
-uvicorn main:app --port 8000
+uvicorn main:app --port 8000 --ssl-certfile /etc/nginx/tls/acme-web.crt --ssl-keyfile /etc/nginx/tls/acme-web.key  # TLS ON, or the tls_only middleware 403s every local request
 ```
 
 *start the module defining `app`; curl /api/v1/inventory without credentials to confirm 401*
@@ -1793,7 +1947,7 @@ A hardened REST API answers 'who are you' (token in a header), 'protect what is 
 - Bearer scheme: Authorization: Bearer <access_token> — the OAuth2+ presentation (topic 5.3) and the exam's canonical answer.
 - API-key headers (X-API-Key and vendors' variants): still header-based, still TLS-only; acceptable for simple machine-to-machine keys.
 - Never in the URL: query-string tokens are captured by access logs, proxy logs, browser history, and referrer headers.
-- Never in the body as plain text: bodies are logged, cached, and replayed.
+- Header presentation is the standard (RFC 6750 also defines a discouraged, tightly constrained form-body method; token-endpoint POST bodies over TLS are normal).
 *Secure vs insecure credential presentation* (bash)
 
 ```bash
@@ -1822,12 +1976,12 @@ The hardened endpoint below combines every layer: bearer-token dependency that f
 
 ```python
 import os, secrets
-from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi import FastAPI, Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(docs_url=None, redoc_url=None)   # hardened API: no public docs endpoints
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)   # hardened API: no public docs endpoints
 bearer = HTTPBearer(auto_error=False)          # we enforce fail-secure ourselves
 
 # Secrets read from the secret store at runtime — never hardcoded (topic 5.4)
@@ -1835,7 +1989,7 @@ API_TOKEN = os.environ["ACME_API_TOKEN"]       # injected by the secret manager
 
 def authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):
     try:
-        ok = creds is not None and secrets.compare_digest(creds.credentials, API_TOKEN)
+        ok = creds is not None and secrets.compare_digest(creds.credentials.encode(), API_TOKEN.encode())
     except Exception:
         ok = False                             # authz check ERRORED -> deny by default
     if not ok:
@@ -1853,7 +2007,7 @@ def lookup_devices(site):
 
 @app.middleware("http")
 async def tls_only(request: Request, call_next):
-    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+    scheme = request.url.scheme  # trust X-Forwarded-Proto ONLY when set by YOUR proxy (overwrite it at nginx); trusting a client-supplied header lets anyone spoof https
     if scheme != "https":                      # no insecure fallback — refuse plaintext
         return JSONResponse({"error": "TLS required"}, status_code=403)
     return await call_next(request)
@@ -1909,6 +2063,13 @@ Answer: tick r1-c1, r2-c2, r3-c3, r4-c4 — one tick per row, no cross-column gu
 
 </details>
 
+### Key takeaways
+
+- Four layers: Bearer/API-key header credential, TLS-only transport with no fallback, secrets from the store injected at startup (fail loudly if absent), and one fail-secure authorization dependency.
+- Compare secrets in constant time on encoded bytes (compare_digest) — raw non-ASCII strings raise TypeError.
+- Disable docs completely for hardened APIs: docs_url=None AND openapi_url=None (leaving openapi_url exposes /openapi.json).
+- Trust X-Forwarded-Proto only when your own proxy overwrites it (a client-supplied header is spoofable), validate input server-side with Pydantic/Path (Path(), not Query(), for path parameters), and keep errors generic with 401 for unauthenticated vs 403 for unauthorized.
+
 ### Subtopic breakdown
 
 #### Token header patterns (Bearer / API key)
@@ -1923,7 +2084,7 @@ import secrets
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import APIKeyHeader
 
-app = FastAPI(docs_url=None, redoc_url=None)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
 API_KEY = os.environ["ACME_API_KEY"]        # read from the secret store at runtime
 
@@ -1998,7 +2159,7 @@ import os
 import secrets
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 
-app = FastAPI(docs_url=None, redoc_url=None)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API_TOKEN = os.environ["ACME_API_TOKEN"]   # injected at runtime from the store
 
 def guard(request: Request):
@@ -2022,14 +2183,14 @@ async def devices():
 #### Input validation
 
 Every request field is validated on the trusted side (the server) and malformed input is rejected — the same requirement as OWASP 5.1.a applied to API payloads. Pydantic models with Field patterns enforce shape at the boundary: a request that fails validation never reaches the handler and receives 400 or 422 instead. Allowlist regexes beat blocklists, and length bounds prevent oversized payloads.
-Validation covers path parameters, query parameters, and JSON bodies uniformly. The handler only ever sees validated data, which shrinks the injection surface inside handlers to zero once the boundary validates strictly. Acme's review found a site parameter reaching the device lookup unvalidated — a 5.1.a violation mapped onto this API.
+Validation covers path parameters, query parameters, and JSON bodies uniformly. The handler only ever sees validated data, which shrinks the surface but does not replace parameterized queries inside handlers once the boundary validates strictly. Acme's review found a site parameter reaching the device lookup unvalidated — a 5.1.a violation mapped onto this API.
 *Server-side validation rejecting malformed input at the boundary* (python)
 
 ```python
 import re
 from fastapi import FastAPI, HTTPException, Query
 
-app = FastAPI(docs_url=None, redoc_url=None)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def validate_interface(name: str) -> str:
     # trusted-side validation; every failure REJECTS (5.1.a applied to API payloads)
@@ -2038,7 +2199,7 @@ def validate_interface(name: str) -> str:
     return name
 
 @app.get("/api/v1/interfaces/{name}")
-async def show_interface(name: str = Query(min_length=1, max_length=64)):
+async def show_interface(name: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_./-]{1,64}$")):  # Path(), not Query(), for PATH params
     name = validate_interface(name)   # malformed input -> 400, handler never runs
     return {"interface": name, "status": "up"}
 ```
@@ -2052,19 +2213,19 @@ async def show_interface(name: str = Query(min_length=1, max_length=64)):
 ```python
 
 import os, secrets
-from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi import FastAPI, Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(docs_url=None, redoc_url=None)      # hardened: no public docs endpoints
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # hardened: no public docs endpoints
 bearer = HTTPBearer(auto_error=False)              # enforce fail-secure ourselves
 
 API_TOKEN = os.environ["ACME_API_TOKEN"]           # secret store injection at runtime
 
 def authorize(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):
     try:
-        ok = creds is not None and secrets.compare_digest(creds.credentials, API_TOKEN)
+        ok = creds is not None and secrets.compare_digest(creds.credentials.encode(), API_TOKEN.encode())
     except Exception:
         ok = False                                 # authz error -> DENY by default
     if not ok:
@@ -2078,7 +2239,7 @@ DEVICE_TABLE = {"site-a": ["ios-xe-01", "csr-8000v-02"], "site-b": ["nexus-9300-
 
 @app.middleware("http")
 async def tls_only(request: Request, call_next):
-    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+    scheme = request.url.scheme  # trust X-Forwarded-Proto ONLY when set by YOUR proxy (overwrite it at nginx); trusting a client-supplied header lets anyone spoof https
     if scheme != "https":                          # no insecure fallback
         return JSONResponse({"error": "TLS required"}, status_code=403)
     return await call_next(request)
@@ -2090,46 +2251,55 @@ async def inventory(q: InventoryQuery = Depends(),
 
 ```
 
-*Verification:* curl without credentials returns 401 with generic detail 'unauthorized'; curl with '-H Authorization: Bearer $ACME_API_TOKEN' returns the devices JSON for a valid site; requests with X-Forwarded-Proto: http (or plain http://) get 403 'TLS required' — no insecure fallback; GET /docs returns 404 (docs disabled); malformed site input fails Pydantic validation (422); grep for the literal token value in source returns nothing (token comes from the secret store).
+*Verification:* curl without credentials returns 401 with generic detail 'unauthorized'; curl with '-H Authorization: Bearer $ACME_API_TOKEN' returns the devices JSON for a valid site; requests with X-Forwarded-Proto: http (or plain http://) get 403 'TLS required' — no insecure fallback; GET /docs and GET /openapi.json return 404 (docs_url AND openapi_url disabled); malformed site input fails Pydantic validation (422); grep for the literal token value in source returns nothing (token comes from the secret store).
 
 ### Practice questions (scenario-driven)
 
 **D5-Q11.** *(Topic 5.5 · single-choice)* How is the auth token typically presented to a REST API?
 
-- A. In the URL query string
-- B. In the Authorization header (e.g. Bearer <token>)
-- C. In the request body as plain text
-- D. In a cookie only
+- A. In the Authorization header (e.g. Bearer <token>)
+- B. In the URL query string
+- C. In a cookie only
+- D. In the request body as plain text
 
 <details>
 <summary>Answer & explanation</summary>
-**B.** B. The token is presented in the Authorization header (Bearer <token>). URL query strings (A) and bodies (C) leak/expose credentials; cookies (D) are session-oriented, not the standard bearer pattern.
+**A.** The token is presented in the Authorization header (Bearer <token>). URL query strings (B) and bodies (D) leak/expose credentials; cookies (C) are session-oriented, not the standard bearer pattern.
 </details>
 
 **D5-Q12.** *(Topic 5.5 · multiple-answer)* Which are correct REST API security practices? (Select all that apply)
 
-- A. Present the token in the Authorization header
+- A. Let access-control checks allow access by default on failure
 - B. Use TLS for all authenticated/sensitive traffic (no insecure fallback)
-- C. Read secrets from a secure store (never hardcoded)
-- D. Let access-control checks allow access by default on failure
+- C. Present the token in the Authorization header
+- D. Read secrets from a secure store (never hardcoded)
 
 <details>
 <summary>Answer & explanation</summary>
-**A, B, C.** A, B, C. Token in the Authorization header, TLS always, secrets from a secure store. D is wrong — access controls must fail securely (deny by default), not allow on failure.
+**B, C, D.** Token in the Authorization header, TLS always, secrets from a secure store. A is wrong — access controls must fail securely (deny by default), not allow on failure.
 </details>
 
 **D5-Q13.** *(Topic 5.5 · matrix)* Tick the correct security practice for each requirement:
 
-| Requirement | Token in header | TLS | Secret store | Fail-secure access control |
+| Requirement | Secret store | Fail-secure access control | TLS | Token in header |
 |---|---|---|---|---|
-| Carry the auth token to the API |  |  |  |  |
-| Protect authenticated traffic in transit |  |  |  |  |
-| Avoid committing credentials |  |  |  |  |
 | Deny access when an authz check errors |  |  |  |  |
+| Protect authenticated traffic in transit |  |  |  |  |
+| Carry the auth token to the API |  |  |  |  |
+| Avoid committing credentials |  |  |  |  |
 
 <details>
 <summary>Answer & explanation</summary>
 **Carry the auth token to the API → Token in header; Protect authenticated traffic in transit → TLS; Avoid committing credentials → Secret store; Deny access when an authz check errors → Fail-secure access control.** Carry auth token → token in header; protect traffic → TLS; avoid committing → secret store; deny on authz error → fail-secure access control.
+</details>
+
+**D5-Q19.** *(Topic 5.5 · drag-and-drop)* Match each REST-API hardening control to its purpose:
+
+Options: Present the access token to the resource server (never in the URL, never the client_secret) · Constant-time token comparison (no timing leak; bytes avoid non-ASCII TypeErrors) · Transport confidentiality/integrity for credentials in transit · Reject malformed input on the trusted system before handlers run
+
+<details>
+<summary>Answer & explanation</summary>
+**Authorization: Bearer <token> header → Present the access token to the resource server (never in the URL, never the client_secret); secrets.compare_digest on UTF-8 bytes → Constant-time token comparison (no timing leak; bytes avoid non-ASCII TypeErrors); TLS-only enforcement, no plaintext fallback → Transport confidentiality/integrity for credentials in transit; Server-side Pydantic validation → Reject malformed input on the trusted system before handlers run.** Token in header, constant-time compare of encoded bytes, TLS with no insecure fallback, and server-side schema validation are the four layered controls. Disabling /openapi.json (not only /docs) is part of the same hardening.
 </details>
 
 > **Summary:** A secured REST API presents tokens in the Authorization header (Bearer or API-key headers), runs TLS-only with no insecure fallback, reads secrets from a store at runtime, and denies access by default when any access-control check errors. Together with server-side input validation and generic error messages, these four layers are exactly what the matrix items map.
